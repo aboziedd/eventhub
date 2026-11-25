@@ -1,15 +1,64 @@
 # infra/
 
-Everything needed to build EventHub's cloud resources on **Floci** (local AWS emulator) from nothing.
-Lead: **Mohamed** (deployment), with each owner writing the IAM policy for their own Lambda.
+Scripts and settings that build EventHub's cloud resources on **Floci** (local AWS).
+Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub.
 
-| Will contain | Purpose |
+## Files
+
+| File | What it is |
 |---|---|
-| `floci/docker-compose.yml` | Starts Floci (same file as the Lab 07 project) |
-| `dynamodb/` | Table definitions + seed data (categories, a test admin) |
-| `iam/` | One trust policy + one least-privilege policy **per Lambda** |
-| `setup-all.sh` | Creates every table, role, secret, queue, bucket, Lambda and API route in one command |
-| `reset-all.sh` | Deletes everything (for a clean re-test) |
+| `floci/docker-compose.yml` | Starts Floci (copied from the Lab 07 project, renamed to `eventhub-floci`) |
+| `lib.sh` | Every resource name in one place. All scripts load it |
+| `setup-all.sh` | Creates all tables, secrets, queues, buckets and IAM roles. Safe to run again |
+| `check.sh` | Lists what exists on Floci (read-only) |
+| `reset-all.sh --yes` | Deletes everything (used to test recovery) |
+| `iam/trust-policy.json` | WHO may use the roles: only the Lambda service |
+| `iam/<function>-policy.json` | WHAT each Lambda may do (least privilege) |
 
-Because the whole cloud setup is a script, it can be **re-created after accidental deletion or misconfiguration**:
-that is our recovery approach (report section 15).
+## Commands (Git Bash, inside the project folder)
+
+```bash
+docker compose -f infra/floci/docker-compose.yml up -d   # 1. start Floci
+bash infra/setup-all.sh                                   # 2. build everything
+bash infra/check.sh                                       # 3. see what exists
+```
+
+Floci console: http://localhost:4566/_floci/ui (region must be `us-east-1`).
+
+## What gets created
+
+| Resource | Name | Used by |
+|---|---|---|
+| DynamoDB | `eventhub-users` (index: email) | identity |
+| DynamoDB | `eventhub-organiser-requests` (index: userId) | identity |
+| DynamoDB | `eventhub-audit-logs` | identity (read), all services (write) |
+| DynamoDB | `eventhub-login-attempts` (auto-expires, TTL) | identity (login rate limit) |
+| DynamoDB | `eventhub-events` (index: organiserId) | events-manage (write), events-catalogue + registrations (read) |
+| DynamoDB | `eventhub-categories` (6 seeded) | events-catalogue, events-manage |
+| DynamoDB | `eventhub-registrations` (indexes: eventId, userId, ticketCode) | registrations |
+| Secrets Manager | `eventhub/jwt-secret` (random, never printed) | every Lambda that checks logins |
+| Secrets Manager | `eventhub/resend-api-key` | email-sender |
+| SQS | `eventhub-email-queue` → `eventhub-email-dlq` after 3 failures | registrations → email-sender |
+| S3 | `eventhub-web` | the website (Step 5) |
+| S3 | `eventhub-posters` (public access blocked) | events-catalogue |
+| IAM | one role + one policy per Lambda (5) | see `iam/` |
+
+## Least privilege, in short
+
+Each Lambda gets its own role and can only touch its own tables, its own queue, its own secret and its own log group.
+For example `events-catalogue` can read events but cannot create, edit or delete them, and `email-sender`
+can read the queue and the Resend key but cannot see any table.
+
+## Recovery
+
+All resources come from this folder, so after accidental deletion or a misconfiguration:
+`bash infra/reset-all.sh --yes` then `bash infra/setup-all.sh` rebuilds the same setup.
+Floci also keeps data after a restart (`FLOCI_STORAGE_MODE: persistent`).
+
+## Adding the real email key (Mohamed)
+
+```bash
+RESEND_API_KEY=re_your_key bash infra/setup-all.sh
+```
+
+The key goes straight into Secrets Manager. It is never written to a file or committed.

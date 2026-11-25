@@ -1,0 +1,47 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EventsReadOnly",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan"],
+      "Resource": [
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-events",
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-events/index/*"
+      ]
+    },
+    {
+      "Sid": "SetPosterKeyOnEvent",
+      "Effect": "Allow",
+      "Action": "dynamodb:UpdateItem",
+      "Resource": "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-events",
+      "Condition": {
+        "ForAllValues:StringEquals": { "dynamodb:Attributes": ["id", "posterKey", "updatedAt"] }
+      }
+    },
+    {
+      "Sid": "CategoriesRead",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:Scan"],
+      "Resource": "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-categories"
+    },
+    {
+      "Sid": "PostersBucketOnly",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject"],
+      "Resource": "arn:aws:s3:::eventhub-posters/*"
+    },
+    {
+      "Sid": "ReadJwtSecretOnly",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:us-east-1:000000000000:secret:eventhub/jwt-secret*"
+    },
+    {
+      "Sid": "OwnLogsOnly",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-east-1:000000000000:log-group:/aws/lambda/eventhub-events-catalogue:*"
+    }
+  ]
+}

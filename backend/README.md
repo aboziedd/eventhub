@@ -1,15 +1,16 @@
 # backend/
 
-The REST API. Each folder below becomes **one AWS Lambda function** behind API Gateway.
-Every function is a normal Express app wrapped with `serverless-http` (the same pattern as `lambda.js` in Lab 07),
-so it can also run on your PC with `npm run dev`.
+The REST API. Each folder is one **Lambda function** behind API Gateway.
+Each one follows the Lab 07 structure: `app.js` (Express app), `lambda.js` (serverless-http handler),
+`server.js` (run locally), `routes/`, `controllers/`, `services/`.
 
-| Folder | Service | Owner | Lambda name |
+| Folder | Lambda | Owner | Routes |
 |---|---|---|---|
-| `shared/` | Code every service uses: JWT check, role check, logger, error format | Adam (lead) | (copied into each Lambda) |
-| `identity/` | S1 Identity & Administration | Adam | `eventhub-identity` |
-| `events/` | S2 Event Management: write routes (Adam) + catalogue/read routes (Mohamed) | Adam + Mohamed | `eventhub-events` |
-| `registrations/` | S3 Registration & Ticketing | Mohamed | `eventhub-registrations` |
-| `email-sender/` | Reads the SQS queue and calls the Resend email API | Mohamed | `eventhub-email-sender` |
+| `shared/` | (copied into each Lambda) | Adam | JWT check, role check, logger, error format |
+| `identity/` | `eventhub-identity` | Adam | `/api/auth/*`, `/api/users/*`, `/api/organiser-requests`, `/api/admin/*` |
+| `events-manage/` | `eventhub-events-manage` | Adam | `POST/PUT/PATCH/DELETE /api/events...` |
+| `events-catalogue/` | `eventhub-events-catalogue` | Mohamed | `GET /api/events`, `GET /api/events/:id`, posters |
+| `registrations/` | `eventhub-registrations` | Mohamed | `/api/events/:id/registrations`, `/api/registrations/*`, `/api/checkin` |
+| `email-sender/` | `eventhub-email-sender` | Mohamed | none (triggered by the SQS queue) |
 
-Secrets are **never** in this folder: they live in AWS Secrets Manager (on Floci) and in `.env` (git-ignored).
+No secrets in this folder. They are in Secrets Manager on Floci, and local settings go in `.env` (git-ignored).

@@ -21,9 +21,10 @@ Full plan and task split: [docs/plan.md](docs/plan.md).
 Browser ─► S3 static website (frontend/)
    │ fetch() + JWT
    ▼
-API Gateway HTTP API ─► Lambda eventhub-identity       (S1)
-                     ─► Lambda eventhub-events         (S2)
-                     ─► Lambda eventhub-registrations  (S3) ─► SQS ─► Lambda email-sender ─► Resend API
+API Gateway HTTP API ─► Lambda eventhub-identity          (S1, Adam)
+                     ─► Lambda eventhub-events-manage     (S2a, Adam)
+                     ─► Lambda eventhub-events-catalogue  (S2b, Mohamed)
+                     ─► Lambda eventhub-registrations     (S3, Mohamed) ─► SQS ─► Lambda email-sender ─► Resend API
 All Lambdas ─► DynamoDB tables · Secrets Manager · CloudWatch Logs · one IAM role each (least privilege)
 ```
 
@@ -45,4 +46,12 @@ All Lambdas ─► DynamoDB tables · Secrets Manager · CloudWatch Logs · one 
 
 ## Run it
 
-Setup instructions will be added as the infrastructure scripts are written (Step 2 of the plan).
+Needs Docker Desktop, Git Bash, Node.js and the AWS CLI with the `floci` profile (see the module's Floci installation guide).
+
+```bash
+docker compose -f infra/floci/docker-compose.yml up -d   # start Floci
+bash infra/setup-all.sh                                   # create tables, secrets, queues, buckets, IAM roles
+bash infra/check.sh                                       # list what exists
+```
+
+More detail in [infra/README.md](infra/README.md). Lambdas and API Gateway are added in Step 3.
