@@ -1,0 +1,26 @@
+# Files Git must NEVER upload to GitHub.
+# Rule from the module: secrets in the code OR the commit history lose marks,
+# even if they are deleted later. So this file is created BEFORE the first commit.
+# (Git only allows comments on their own line, never after a rule.)
+
+# --- Secrets and local settings ---
+.env
+.env.*
+# ...except the template with EMPTY values, which is safe to share:
+!.env.example
+*.pem
+*.key
+.aws/
+
+# --- Installed packages (re-created with "npm install") ---
+node_modules/
+
+# --- Build output (re-created by scripts): Lambda zips, test output ---
+*.zip
+out/
+coverage/
+
+# --- Logs and OS junk ---
+*.log
+.DS_Store
+Thumbs.db
