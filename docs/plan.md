@@ -56,8 +56,12 @@ Tables: users, organiser-requests, audit-logs, events (write).
 AWS services: Lambda, DynamoDB, SQS, S3, IAM.
 Tables: registrations, categories, events (read).
 
-**Shared table rule:** Adam's Lambda role may write `events`; Mohamed's may only read it
-(plus the one seat-counter update needed for registration). This is our least-privilege example.
+**Lambdas:** S2 is two Lambdas, `eventhub-events-manage` (Adam) and `eventhub-events-catalogue` (Mohamed),
+so each person owns separate functions with separate IAM roles.
+
+**Shared table rule:** Adam's events-manage role may write `events`. Mohamed's roles may only read it,
+plus two narrow updates: the seat counter (registrations) and the poster key (catalogue).
+This is our least-privilege example.
 
 ## Shared tasks
 

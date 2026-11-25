@@ -1,0 +1,41 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "S1TablesReadWrite",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem",
+        "dynamodb:Query", "dynamodb:Scan"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-users",
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-users/index/*",
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-organiser-requests",
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-organiser-requests/index/*",
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-login-attempts"
+      ]
+    },
+    {
+      "Sid": "AuditLogWriteAndRead",
+      "Effect": "Allow",
+      "Action": ["dynamodb:PutItem", "dynamodb:Scan", "dynamodb:Query"],
+      "Resource": [
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-audit-logs",
+        "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-audit-logs/index/*"
+      ]
+    },
+    {
+      "Sid": "ReadJwtSecretOnly",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:us-east-1:000000000000:secret:eventhub/jwt-secret*"
+    },
+    {
+      "Sid": "OwnLogsOnly",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-east-1:000000000000:log-group:/aws/lambda/eventhub-identity:*"
+    }
+  ]
+}

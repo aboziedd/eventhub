@@ -1,6 +1,6 @@
 # frontend/
 
-The website (HTML, CSS, plain JavaScript). It is uploaded to an **Amazon S3 bucket** (static website hosting on Floci)
+The website (HTML, CSS, plain JavaScript). It is uploaded to the `eventhub-web` S3 bucket on Floci
 and talks to the backend only through `fetch()` calls to API Gateway.
 
 | Part | Owner |
