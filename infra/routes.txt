@@ -1,0 +1,4 @@
+# Every route API Gateway allows: METHOD PATH LAMBDA-FOLDER
+# Anything not listed here is stopped by API Gateway (404) and never reaches our code.
+# {id} matches any value, like in the Lab 07 routes.
+GET /api/health identity

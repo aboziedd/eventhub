@@ -12,6 +12,10 @@ Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub
 | `setup-all.sh` | Creates all tables, secrets, queues, buckets and IAM roles. Safe to run again |
 | `check.sh` | Lists what exists on Floci (read-only) |
 | `reset-all.sh --yes` | Deletes everything (used to test recovery) |
+| `deploy-lambda.sh <folder>` | Installs, zips and deploys one `backend/<folder>` as a Lambda (create or update) |
+| `routes.txt` | The list of routes API Gateway allows, and which Lambda each one goes to |
+| `api-gateway.sh` | Creates the HTTP API, its routes, the `$default` stage and the invoke permissions |
+| `api-vars.sh` | `source` it to get `$API_ID` and `$API_URL` (like `lab7-vars.sh` in Lab 07) |
 | `iam/trust-policy.json` | WHO may use the roles: only the Lambda service |
 | `iam/<function>-policy.json` | WHAT each Lambda may do (least privilege) |
 
@@ -21,7 +25,12 @@ Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub
 docker compose -f infra/floci/docker-compose.yml up -d   # 1. start Floci
 bash infra/setup-all.sh                                   # 2. build everything
 bash infra/check.sh                                       # 3. see what exists
+bash infra/deploy-lambda.sh identity                      # 4. deploy a Lambda (repeat per folder)
+bash infra/api-gateway.sh                                 # 5. publish the routes in routes.txt
+source infra/api-vars.sh                                  # 6. get the API address
 ```
+
+The API address on Floci is `http://<API_ID>.execute-api.localhost.floci.io:4566` (Lab 07 Part 3).
 
 Floci console: http://localhost:4566/_floci/ui (region must be `us-east-1`).
 
