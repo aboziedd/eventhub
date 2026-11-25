@@ -1,3 +1,4 @@
 # Shell scripts must keep Linux line endings (LF), otherwise Git Bash fails with "$'\r': command not found"
 # when Git on Windows converts them to CRLF.
 *.sh text eol=lf
+infra/routes.txt text eol=lf
