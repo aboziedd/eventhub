@@ -67,6 +67,26 @@ Fixed with `parseLambdaBody` in `backend/shared/http.js`. It worked on the PC be
 
 Note on A13: a successful login resets the counter, so the 5 failures must be in a row.
 
+## Step 5: website on S3 (26 Nov 2026)
+
+`bash infra/deploy-frontend.sh` uploads `frontend/` to the bucket `eventhub-web` (static website hosting)
+and writes the current API address into `js/config.js`.
+Website: `http://localhost:4566/eventhub-web/index.html` (origin `http://localhost:4566`, allowed by the API's CORS setting).
+
+| Test | Scenario (in the browser) | Expected | Actual | Result |
+|---|---|---|---|---|
+| W1 | Open the site from S3 | pages, CSS and JS load (200, correct content types) | 200, `text/html`, `text/css`, `text/javascript` | Pass |
+| W2 | Sign up with a new account | "Account created", then the login page | as expected | Pass |
+| W3 | Log in | home page, menu shows name + role + Log out | "Browser Tester (Student)" | Pass |
+| W4 | My profile | data from `GET /api/users/me` | name, email, role, date shown | Pass |
+| W5 | Log out | token removed, back to login | `sessionStorage` token is null | Pass |
+| W6 | Open My profile while logged out | sent to the login page | redirected to `login.html` | Pass |
+| W7 | Wrong password | API message shown under the form | "Email or password is incorrect." | Pass |
+
+Security notes: every page has a Content-Security-Policy (only our own scripts, only calls to our API),
+all API text is shown with `textContent` (never `innerHTML`), and the token is in `sessionStorage`
+(gone when the tab closes). Hiding menu links is only for convenience: the API checks every request.
+
 Notes:
 - The first call is slow because Floci downloads the Node.js Lambda runtime once (cold start).
 - `{"message":"Not Found"}` comes from API Gateway (route not allowed, Lambda never ran).
