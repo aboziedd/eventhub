@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://*.execute-api.localhost.floci.io:4566">
+    <title>Sign up - EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container narrow">
+    <section class="panel">
+        <h2>Create a student account</h2>
+        <form id="register-form" novalidate>
+            <label for="name">Full name</label>
+            <input id="name" name="name" type="text" minlength="2" maxlength="60" required>
+
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" maxlength="100" required>
+
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" minlength="8" maxlength="72" required>
+            <p class="hint">At least 8 characters, with a letter and a number.</p>
+
+            <button type="submit">Sign up</button>
+        </form>
+        <p id="form-message" class="message" aria-live="polite"></p>
+        <p>Already have an account? <a href="login.html">Log in</a></p>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/register.js" defer></script>
+</body>
+</html>

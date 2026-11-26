@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://*.execute-api.localhost.floci.io:4566">
+    <title>My profile - EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container narrow">
+    <section class="panel">
+        <h2>My profile</h2>
+        <dl id="profile">
+            <dt>Name</dt><dd id="p-name"></dd>
+            <dt>Email</dt><dd id="p-email"></dd>
+            <dt>Role</dt><dd id="p-role"></dd>
+            <dt>Member since</dt><dd id="p-created"></dd>
+        </dl>
+        <p id="page-message" class="message" aria-live="polite"></p>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/profile.js" defer></script>
+</body>
+</html>

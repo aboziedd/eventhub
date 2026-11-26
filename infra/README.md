@@ -18,6 +18,7 @@ Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub
 | `sqs/email-queue-attributes.json` | Email queue settings, including the dead-letter queue after 3 failures |
 | `deploy-lambda.sh <folder>` | Installs, zips and deploys one `backend/<folder>` as a Lambda (create or update) |
 | `api-gateway.sh` | Creates the HTTP API, its routes (listed inside the script), the `$default` stage and the invoke permissions |
+| `deploy-frontend.sh` | Uploads `frontend/` to the `eventhub-web` bucket with the current API address. Site: http://localhost:4566/eventhub-web/index.html |
 | `api-vars.sh` | `source` it to get `$API_ID` and `$API_URL` (like `lab7-vars.sh` in Lab 07) |
 | `iam/trust-policy.json` | WHO may use the roles: only the Lambda service |
 | `iam/<function>-policy.json` | WHAT each Lambda may do (least privilege) |
