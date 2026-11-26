@@ -1,0 +1,507 @@
+# EventHub – University Events Platform
+
+**Cloud Computing and Cloud Security (26CSCN29H) – Final Phase report (technical evidence pack)**
+**Group 45:** Adam Abozied (231330), Mohamed (245657)
+**Repository:** https://github.com/aboziedd/eventhub
+
+> Malak Hani (240684) did not take part in the Final Phase. Her service (S2 Event Management) was split
+> between Adam (organiser side) and Mohamed (public catalogue side). The lecturer was informed by email.
+
+---
+
+## 1. Problem definition
+
+**Problem.** BUE clubs announce their events (workshops, talks, competitions, trips) on WhatsApp groups and
+Instagram stories, so many students never see them. Organisers cannot limit the number of attendees, check
+people in at the door, or see who registered. Nobody can see who created, changed or cancelled an event.
+
+**Users and roles.**
+
+| Role | Who | What they do in EventHub |
+|---|---|---|
+| Student | Any BUE student (default role on sign up) | Browse and search events, register, see their tickets, cancel, ask to become an organiser |
+| Organiser | Club or society member approved by an admin | Create, edit, publish, cancel and delete **their own** events, see attendees, check people in |
+| Admin | Student Union / Student Affairs staff | Approve organisers, manage users (role, suspend), read the security audit log, manage any event |
+
+**Expected benefit.** All events are in one place, an event cannot be overbooked (capacity is enforced by the
+backend), organisers get a live attendee list and check-in by ticket code, and admins get an audit log of
+who did what.
+
+**Scope.**
+
+| In scope | Out of scope (and why) |
+|---|---|
+| Accounts, login, three roles | Online payments: events are free, payments add financial risk |
+| Create / edit / publish / cancel / delete / search events | Native mobile app: the website works on phones |
+| Registration with capacity check, tickets, cancellation, check-in | Seat maps: university events use open seating |
+| Confirmation email through an external email API | Login with the BUE student system: no access to it |
+| Audit log, CloudWatch monitoring, deployment on Floci | More than one university |
+
+---
+
+## 2. Architecture diagram
+
+Deployed on **Floci**, a local emulator of AWS (http://localhost:4566), using the same commands as real AWS.
+
+```
+                        ┌──────────────────────────── Floci (local AWS, us-east-1) ────────────────────────────┐
+                        │                                                                                       │
+  Browser ──1. GET page──►  Amazon S3  eventhub-web  (index.html, css/, js/)                                    │
+     │                  │                                                                                       │
+     └──2. fetch() + JWT ──► API Gateway HTTP API  eventhub-http-api  (only declared routes, stage $default)    │
+                        │        │ 3. invoke (AWS_PROXY)                                                        │
+                        │        ├──► Lambda eventhub-identity          (S1, Adam)   ─┐                          │
+                        │        ├──► Lambda eventhub-events-manage     (S2a, Adam)  ─┤ 4. AWS SDK               │
+                        │        ├──► Lambda eventhub-events-catalogue  (S2b, Mohamed)┤──► DynamoDB (7 tables)   │
+                        │        └──► Lambda eventhub-registrations     (S3, Mohamed) ┘──► S3 eventhub-posters   │
+                        │                          │ 5. email job                                                │
+                        │                          ▼                                                             │
+                        │                  SQS eventhub-email-queue ──► Lambda eventhub-email-sender ──6──────────┼──► Resend API
+                        │                          (after 3 failures → eventhub-email-dlq)                (external)
+                        │                                                                                       │
+                        │  Secrets Manager: eventhub/jwt-secret, eventhub/resend-api-key                        │
+                        │  IAM: one role + one least-privilege policy per Lambda                                │
+                        │  CloudWatch Logs /aws/lambda/<function> + metric filters + alarm                       │
+                        └───────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Layers and how they talk**
+
+| Layer | Cloud service | Talks to |
+|---|---|---|
+| Presentation | S3 static website (`eventhub-web`) | API Gateway with `fetch()` over HTTP, JSON bodies, `Authorization: Bearer <token>` |
+| API / business logic | API Gateway HTTP API + 5 Lambda functions (Node.js 24, Express + `serverless-http`) | DynamoDB, S3, SQS and Secrets Manager through the AWS SDK, using the Lambda's own IAM role |
+| Data | DynamoDB (7 tables), S3 (`eventhub-posters`) | Only reachable by the Lambdas; the browser never talks to the database |
+| Async / external | SQS queue + `email-sender` Lambda → Resend email API | Registration does not wait for the email to be sent |
+| Security / operations | Secrets Manager, IAM, CloudWatch Logs + metrics + alarm | Used by every Lambda |
+
+*[Mohamed: confirm the S2b / S3 / email-sender parts of the diagram once they are deployed.]*
+
+---
+
+## 3. Service and API list, data model
+
+Every service applies business rules, not only CRUD, and every service is connected to at least one other one
+(shared login token, shared `events` table, email queue).
+
+Error format for every service: `{ "error": { "code": "...", "message": "..." } }`.
+`{"message":"Not Found"}` (no `error`) means API Gateway itself refused a route that is not declared.
+
+### S1 Identity & Administration – Adam (`eventhub-identity`)
+
+| Method | Endpoint | Validates | Status codes | Roles |
+|---|---|---|---|---|
+| POST | `/api/auth/register` | name 2–60, valid email, password 8–72 with a letter and a number, JSON body | 201, 400, 409, 415 | Public |
+| POST | `/api/auth/login` | email and password present; 5 failures in 15 min → blocked | 200, 400, 401, 403 (suspended), 429 | Public |
+| POST | `/api/auth/logout` | valid token | 204, 401 | Logged in |
+| GET | `/api/users/me` | valid token | 200, 401, 404 | Logged in |
+| PATCH | `/api/users/me` | name 2–60; new password rules; **current password must be correct** | 200, 400, 401 | Logged in |
+| POST | `/api/organiser-requests` | club name 2–80, reason 10–500; only one pending request | 201, 400, 401, 403, 409 | Student |
+| GET | `/api/organiser-requests/me` | valid token | 200, 401 | Logged in |
+| GET | `/api/admin/organiser-requests?status=` | status is pending / approved / rejected | 200, 400, 401, 403 | Admin |
+| PATCH | `/api/admin/organiser-requests/{id}` | decision approved / rejected; only decided once | 200, 400, 401, 403, 404, 409 | Admin |
+| GET | `/api/admin/users?search=` | search ≤ 100 characters | 200, 400, 401, 403 | Admin |
+| PATCH | `/api/admin/users/{id}` | role Student/Organiser/Admin, status active/suspended; not your own account | 200, 400, 401, 403, 404 | Admin |
+| GET | `/api/admin/audit-logs?action=&from=` | action like `LOGIN_FAILED`, `from` is a date | 200, 400, 401, 403 | Admin |
+
+Business rules: new accounts are always Students (a `role` in the body is ignored); approving a request turns
+the Student into an Organiser; an admin cannot change or suspend their own account; suspended users cannot log in.
+
+### S2a Event Management, organiser side – Adam (`eventhub-events-manage`)
+
+| Method | Endpoint | Validates | Status codes | Roles |
+|---|---|---|---|---|
+| GET | `/api/events/mine` | valid token | 200, 401, 403 | Organiser, Admin |
+| POST | `/api/events` | title 3–100, description 10–2000, venue 2–100, category exists, start in the future, end after start, capacity whole number 1–1000 | 201, 400, 401, 403, 415 | Organiser, Admin |
+| PUT | `/api/events/{id}` | same as create; not cancelled; capacity not below `registeredCount` | 200, 400, 401, 403, 404, 409 | Owner, Admin |
+| PATCH | `/api/events/{id}/status` | draft → published / cancelled, published → draft / cancelled, cancelled is final; cannot publish a past event; cannot go back to draft with registrations | 200, 400, 401, 403, 404, 409 | Owner, Admin |
+| DELETE | `/api/events/{id}` | only if `registeredCount = 0` (checked inside DynamoDB) | 204, 401, 403, 404, 409 | Owner, Admin |
+
+### S2b Event Catalogue – Mohamed (`eventhub-events-catalogue`)
+
+*[Mohamed: table of `GET /api/events`, `GET /api/events/{id}`, `GET /api/categories`, poster upload.]*
+
+### S3 Registration & Ticketing – Mohamed (`eventhub-registrations`, `eventhub-email-sender`)
+
+*[Mohamed: table of register, my tickets, cancel, attendee list, check-in, confirmation email.]*
+
+### Data model
+
+```
+ users 1 ──── * organiser-requests        users 1 ──── * events (organiserId)
+   │                                         │
+   │ 1                                       │ 1
+   *                                         *
+ registrations * ──────────────────────── 1 events * ──── 1 categories
+ (userId, eventId)                                │
+                                                  └── posterKey → S3 eventhub-posters
+ audit-logs: actorId → users (written by every service)
+ login-attempts: id = "<ip>#<email>", deleted automatically (TTL)
+```
+
+| Table (DynamoDB) | Key / indexes | Main attributes | Written by | Read by | Operations |
+|---|---|---|---|---|---|
+| `eventhub-users` | `id`; `email-index` | name, email, passwordHash (bcrypt), role, status, createdAt | identity | identity | C, R, U, search (no delete: suspend instead) |
+| `eventhub-organiser-requests` | `id`; `userId-index` | userId, clubName, reason, status, reviewedBy, reviewedAt | identity | identity | C, R, U (decide once) |
+| `eventhub-audit-logs` | `id` | action, actorId, targetType, targetId, ip, details, createdAt | every Lambda | identity (admin) | C, R, filter (no update or delete) |
+| `eventhub-login-attempts` | `id` = ip#email, TTL `expiresAt` | count, expiresAt | identity | identity | C/U (count), D on success |
+| `eventhub-events` | `id`; `organiserId-index` | organiserId, title, description, categoryId, venue, startsAt, endsAt, capacity, registeredCount, status, posterKey | events-manage (seat counter: registrations, poster: catalogue) | all | C, R, U, D, query, search |
+| `eventhub-categories` | `id` | name (6 seeded) | setup script | events-manage, catalogue | R |
+| `eventhub-registrations` | `id`; `eventId-index`, `userId-index`, `ticketCode-index` | eventId, userId, ticketCode, status, checkedInAt | registrations | registrations, events-manage | C, R, U, query |
+
+---
+
+## 4. Role / permission matrix
+
+Every check is done in the **backend**. Hiding a link in the website is only for convenience.
+`requireAuth` (401) and `requireRole(...)` (403) are in `backend/shared/auth.js`; ownership is checked in each controller.
+
+| Action | Not logged in | Student | Organiser | Admin | Where it is enforced |
+|---|---|---|---|---|---|
+| Sign up, log in | Yes | – | – | – | identity: `routes/auth.js` |
+| View / edit own profile, change password | 401 | Yes | Yes | Yes | identity: `requireAuth`; id taken from the token, never the URL |
+| Request organiser role | 401 | Yes (one pending) | 403 | 403 | identity: `requireRole('Student')` + 409 rule in `controllers/organiserRequests.js` |
+| Approve / reject organiser requests | 401 | 403 | 403 | Yes | identity: `routes/admin.js` uses `requireRole('Admin')` for all `/api/admin/*` |
+| Manage users (role, suspend) | 401 | 403 | 403 | Yes, not own account | identity: `requireRole('Admin')` + `CANNOT_CHANGE_SELF` check |
+| Read audit log | 401 | 403 | 403 | Yes | identity: `requireRole('Admin')` |
+| Create event | 401 | 403 | Yes | Yes | events-manage: `requireRole('Organiser','Admin')`; `organiserId` from the token |
+| Edit / publish / cancel / delete event | 401 | 403 | **Own events only** (else 403) | Any event (logged as admin override) | events-manage: `loadOwnedEvent()` in `controllers/events.js` |
+| My events | 401 | 403 | Own | Own | events-manage: query by `organiserId` from the token |
+| Browse / search published events | Yes | Yes | Yes | Yes | *[Mohamed: catalogue]* |
+| Register, my tickets, cancel ticket | 401 | Own only | *[Mohamed]* | *[Mohamed]* | *[Mohamed: registrations]* |
+| Attendee list, check-in | 401 | 403 | Own events | *[Mohamed]* | *[Mohamed: registrations]* |
+
+---
+
+## 5. External integration
+
+*[Mohamed: fill in when the email Lambda is done.]*
+
+Planned design (already prepared in the infrastructure):
+- **Service:** Resend email API (free tier, HTTPS REST).
+- **Workflow:** when a student registers, the registrations Lambda puts an email job on the SQS queue
+  `eventhub-email-queue`; the `eventhub-email-sender` Lambda reads the job and calls Resend to send the
+  confirmation with the event details and ticket code. If sending fails 3 times the job moves to
+  `eventhub-email-dlq` so it is not lost. Registration does not wait for the email.
+- **Key storage:** the Resend API key is stored only in Secrets Manager as `eventhub/resend-api-key`
+  (added with `aws secretsmanager put-secret-value`), never in the code, `.env` files or Git. Only the
+  `email-sender` role can read it (`infra/iam/email-sender-policy.json`).
+
+---
+
+## 6. Deployment approach
+
+**Choice: serverless on AWS (FaaS + managed services), deployed on Floci.**
+The module requires deployment on Floci (or an equivalent AWS emulator) with at least 3 AWS services per student.
+
+| Part | Service model |
+|---|---|
+| Website | S3 static website hosting (storage service, no server to manage) |
+| API | API Gateway HTTP API + Lambda (Function as a Service) |
+| Database | DynamoDB (managed NoSQL database, pay per request) |
+| Secrets, queue, files, logs | Secrets Manager, SQS, S3, CloudWatch (managed services) |
+
+**Why it suits the project:** no servers or operating systems to patch; each service is a separate Lambda so
+each student owns their own function and IAM role; it scales automatically with the number of requests;
+on real AWS a coursework-sized app stays in the free tier; and the whole setup is scripts, so it can be
+rebuilt in minutes (`infra/setup-all.sh`). It also follows Lab 07 / Lab 08 (Express app wrapped
+with `serverless-http`).
+
+**Trade-offs:** the first request after a while is slow (cold start: 64 s the very first time on Floci while
+the Node.js runtime downloads, then about 0.02 s); Lambda memory is not shared between requests, so state such
+as the login rate limit must live in DynamoDB; DynamoDB has no joins, so data is shaped around the queries we
+need (indexes such as `email-index`, `eventId-index`); and we have less control than with our own server.
+
+**Deployed application URLs (Floci):**
+- Website: `http://localhost:4566/eventhub-web/index.html`
+- API: `http://<API_ID>.execute-api.localhost.floci.io:4566` (current API_ID `70a71e8aab`, printed by `source infra/api-vars.sh`)
+
+**How to deploy from nothing** (Git Bash, project folder):
+
+```bash
+docker compose -f infra/floci/docker-compose.yml up -d
+bash infra/setup-all.sh
+bash infra/deploy-lambda.sh identity
+bash infra/deploy-lambda.sh events-manage      # + Mohamed's Lambdas
+bash infra/api-gateway.sh
+bash infra/monitoring.sh
+bash infra/deploy-frontend.sh
+```
+
+---
+
+## 7. Threat model
+
+| # | Threat | Category | Affected part | Implemented control | Evidence |
+|---|---|---|---|---|---|
+| T1 | Password guessing (brute force) on `POST /api/auth/login` | Identity | S1 login | bcrypt hashes; 5 failures per IP + email give 429 for 15 min (stored in DynamoDB with TTL); same message for wrong email and wrong password; `FailedLogins` metric + alarm | A13, Step 8 monitoring test |
+| T2 | Forged, tampered or expired login token used to call the API | Identity | All protected routes | JWT signed with HS256 and a random 48-byte secret from Secrets Manager; signature and expiry checked on every request (`requireAuth`); 1-hour expiry | A9, A10, A11 |
+| T3 | Privilege escalation: a Student calls admin or organiser routes, or sends `"role":"Admin"` | Identity / authorization | `/api/admin/*`, `/api/events` | `requireRole` in the backend; role only from the token; role in request bodies ignored; denied attempts written to the audit log and counted (`AccessDenied`) | A1, B1, B6, B12, C2, C26 |
+| T4 | Insecure direct object reference: changing an id in the URL to edit or delete another organiser's event, or to read another user's profile | API / application | S2a events, S1 profile | `loadOwnedEvent()` checks `organiserId` = user id (403); profile id always from the token; attempts logged as `EVENT_ACCESS_DENIED` | C11, C12, C28 |
+| T5 | NoSQL injection or malformed input through forms and query strings | Data / API | All endpoints | Validation of types, lengths, allowed values, dates and ranges in every controller; the DynamoDB SDK sends values as typed parameters (no queries built from text); body must be JSON (415), max 10 KB | A3, A4, A5, C4 to C8, B14, B20 |
+| T6 | Stored cross-site scripting: a script inside an event title or a name shown to other users | API / application | Website pages | Every value from the API is shown with `textContent`, never `innerHTML`; Content-Security-Policy on every page allows only our own scripts and calls only to our API | `frontend/README.md` rules, all pages |
+| T7 | Secrets leaked through the repository or the frontend | Cloud configuration | Repository, website | JWT secret generated randomly inside Secrets Manager; `.env` git-ignored; only `.env.example` with empty values committed; diff checked before every commit; nothing secret in `frontend/` | A16, secret check before every commit |
+| T8 | Over-privileged Lambda: a bug or compromise in one function gives access to all data | Cloud configuration | IAM | One role per Lambda with only its own tables, actions, secret and log group (the catalogue can read but not write events; the email sender cannot read any table) | `infra/iam/*.json`, `bash infra/check.sh` |
+| T9 | Sensitive data leaked in logs or error messages (password hashes, tokens, stack traces) | Data | All Lambdas, CloudWatch | `publicUser()` never returns `passwordHash`; the central error handler returns a generic 500 message; request logs contain only method, path, status, time and user id | A16, B13 |
+| T10 | Lost registrations or double decisions when two requests arrive at the same time | API / application | events-manage, identity, registrations | Delete only if `registeredCount = 0`, organiser requests decided only if still `pending`, both checked inside DynamoDB; capacity cannot go below registrations *[Mohamed: atomic seat counter on registration]* | C19, B10 |
+| T11 | Misconfigured CORS lets any website call the API from a user's browser | Cloud configuration | API | `CORS_ORIGINS` allow-list with only our website origin | A15 |
+
+---
+
+## 8. Security controls
+
+| Control | How it is implemented | Where |
+|---|---|---|
+| Authentication | Sign up and login with bcrypt (cost 10); JWT (HS256, 1 hour) sent as `Authorization: Bearer`; `requireAuth` on every protected route | `backend/identity`, `backend/shared/auth.js` |
+| Authorization | Roles Student / Organiser / Admin from the token; `requireRole` in the backend; all admin routes locked in one place (`routes/admin.js`) | `backend/shared/auth.js` |
+| Ownership checks | Events changed only by their owner or an Admin; profile and organiser requests always use the id from the token | `events-manage/controllers/events.js`, `identity/controllers/users.js` |
+| Input validation | Every field checked for type, length, format, range and allowed values; JSON only (415); bodies max 10 KB; the browser repeats the checks only for friendly messages | controllers, `shared/http.js` |
+| Least privilege | One IAM role per Lambda; each policy lists exact actions and resources (tables, indexes, queue, secret, own log group). Example: identity may `DeleteItem` only on `login-attempts` | `infra/iam/*-policy.json` |
+| Secrets handling | JWT secret created randomly in Secrets Manager by the setup script and read at runtime (kept in memory); Resend key also in Secrets Manager; no secret in the code, `.env.example`, the frontend or the Git history | `shared/secrets.js`, `infra/setup-all.sh` |
+| Logging | JSON request lines with the status code; audit entries for security actions in the table and the logs; no passwords, tokens or bodies | `shared/http.js`, `shared/audit.js` |
+| Monitoring | CloudWatch metric filters `FailedLogins`, `BlockedLogins`, `AccessDenied`, `ServerErrors`; alarm on 5 or more failed logins in 5 minutes | `infra/monitoring.sh` |
+| Secure transport | On real AWS, API Gateway and the AWS SDK use HTTPS/TLS. On Floci everything runs on `localhost` over HTTP and never leaves the PC (see limitations) | – |
+| Encryption at rest | On real AWS, DynamoDB, S3, SQS and Secrets Manager encrypt data at rest by default; passwords are also hashed with bcrypt | – |
+| Browser protection | Content-Security-Policy on every page; `textContent` only; token in `sessionStorage` (removed when the tab closes) | `frontend/*.html`, `frontend/js/api.js` |
+
+**Shared responsibility**
+
+| AWS (the provider) is responsible for | We (the team) are responsible for |
+|---|---|
+| Physical data centres, servers, network and hardware | Our application code: validation, authentication, authorization and ownership checks |
+| Patching the operating system and Node.js runtime of Lambda, and the DynamoDB engine | IAM: writing a least-privilege policy for each Lambda and choosing who can access the account |
+| Availability and automatic scaling of Lambda, API Gateway, DynamoDB, S3 and SQS | Secrets: keeping them in Secrets Manager, never committing them, rotating them if leaked |
+| Encryption at rest of the managed services and TLS on AWS endpoints | Configuration: CORS, public access block on the posters bucket, which routes API Gateway allows |
+| Isolation between customers and protection against large-scale attacks (DDoS) | Our data, logging and monitoring, backups/recovery and testing our own application |
+
+**Why broad administrative access is inappropriate.** If every Lambda used one admin role, a single bug or
+stolen credential in any function (for example the email sender, which talks to an outside service) would
+let an attacker read every password hash, delete all events and read all secrets. With one small role per
+Lambda the damage stays inside that function's own resources. The same goes for people: only Adam and Mohamed
+have access to the repository, and admin accounts in the app are only created with `create-admin.sh`, never
+through sign up.
+
+---
+
+# Implementation evidence
+
+## 9. GitHub repository
+
+https://github.com/aboziedd/eventhub *(made public before submission)*
+
+- `backend/<lambda>/` one folder per Lambda (`routes/` → `controllers/` → `services/`, `app.js`, `lambda.js`, `server.js`), `backend/shared/` code used by every Lambda
+- `frontend/` the website, `infra/` every AWS resource as scripts and IAM policy files, `tests/` REST Client files, `docs/` plan, API contract, deployment and test records, this report
+- Every step was built on its own branch and merged with a pull request (#1 to #9 so far), so each member's commits are traceable.
+- No credentials: `.env` files are git-ignored, the JWT secret only exists in Secrets Manager, test passwords stay in a git-ignored local file. Every commit was checked for secrets before it was made.
+
+## 10. Demo video
+
+*[Link to the video (Google Drive or YouTube, "anyone with the link can view"), max 5 minutes, recorded after Mohamed's services are deployed.]*
+
+Planned order: end-to-end scenario first (sign up → organiser request → admin approves → organiser creates
+and publishes an event → student finds it and registers → email → check-in), then security scenarios (wrong
+role blocked, invalid input rejected, brute force blocked, monitoring alarm).
+
+## 11. Log and monitoring evidence
+
+*[Screenshot: Floci console → CloudWatch → alarm `eventhub-failed-logins-high` in state ALARM.]*
+*[Screenshot: CloudWatch log group `/aws/lambda/eventhub-identity` showing `LOGIN_FAILED` audit lines.]*
+*[Screenshot: admin page audit log filtered to `LOGIN_FAILED`.]*
+
+**What is logged.** Each request: `{"type":"request","method":"GET","path":"/api/admin/users","status":403,"ms":4,"userId":"..."}`.
+Each security event: `{"type":"audit","action":"LOGIN_FAILED","actorId":...,"ip":"127.0.0.1","details":{"email":"..."}}`
+(also stored in the `eventhub-audit-logs` table and shown on the admin page). Passwords, tokens, request bodies
+and query strings are never logged.
+
+**Metrics and alarm.** Metric filters count matching log lines into the `EventHub` namespace:
+`FailedLogins`, `BlockedLogins`, `AccessDenied`, `ServerErrors`. Alarm `eventhub-failed-logins-high` fires at
+5 or more failed logins in 5 minutes.
+
+**Example that reveals suspicious activity.** Controlled test on our own app: 6 wrong passwords on one account
+and a Student calling 3 admin/organiser routes. Output of `bash infra/monitoring-report.sh`:
+
+```
+== Metrics, last hour (namespace EventHub)
+  FailedLogins   5.0
+  BlockedLogins  2.0
+  AccessDenied   3.0
+  ServerErrors   0
+== Alarm
+eventhub-failed-logins-high	ALARM	Threshold Crossed: 1 datapoint(s) breaching the threshold.
+== Log query: failed logins in the last hour, per account and IP (no passwords are logged)
+      5 victim29048@bue.edu.eg from 127.0.0.1
+      5 rl.test8288@bue.edu.eg from 127.0.0.1
+      5 adam.test8137@bue.edu.eg from 127.0.0.1
+```
+
+**Interpretation.** Several accounts with exactly 5 failures from the same IP is the pattern of a
+password-guessing script that our rate limit stopped (after 5 failures the account is locked, which is why
+`BlockedLogins` went up). The alarm changed from OK to ALARM about 2 minutes after the attack. `AccessDenied` = 3
+matches the 3 forbidden calls, and the request lines show the same `userId` on all three, so one Student was
+probing admin pages. `ServerErrors` = 0 means no request crashed.
+
+## 12. Security test table
+
+Controlled tests against our own deployed API (full lists: `docs/deployment.md`, Steps 4, 6, 7 and 8).
+
+| ID | Category | Scenario | Expected | Actual | Result | Evidence |
+|---|---|---|---|---|---|---|
+| S1 | Unauthenticated access | `GET /api/users/me` with no token | 401 `UNAUTHENTICATED` | 401 | Pass | A9 |
+| S2 | Unauthenticated access | `POST /api/events` with no token | 401 | 401 | Pass | C3 |
+| S3 | Token tampering | Token with one character changed / token signed with a guessed secret claiming `Admin` | 401 both | 401 both | Pass | A10, A11 |
+| S4 | Unauthorized role | Student calls `GET /api/admin/users` | 403 `FORBIDDEN` | 403 | Pass | B6 |
+| S5 | Unauthorized role | Student calls `POST /api/events` | 403 | 403 | Pass | C2 |
+| S6 | Privilege escalation | Sign up and edit profile with `"role":"Admin"` in the body | still Student | Student | Pass | A1, B1 |
+| S7 | Ownership / access check | Organiser B edits and deletes organiser A's event | 403 both, logged | 403, `EVENT_ACCESS_DENIED` in audit log | Pass | C11, C12, C28 |
+| S8 | Ownership / access check | Admin tries to change own role | 403 `CANNOT_CHANGE_SELF` | 403 | Pass | B15 |
+| S9 | Invalid input | Event with end before start / capacity 0 / capacity as text / unknown category | 400 each | 400 each | Pass | C4, C6, C7, C8 |
+| S10 | Invalid input | Malformed JSON / body not JSON | 400 / 415 | 400 / 415 | Pass | A4, A5 |
+| S11 | Brute force | 5 wrong passwords then the correct one | 429 `TOO_MANY_ATTEMPTS` | 429 | Pass | A13 |
+| S12 | Secret exposure review | Search CloudWatch logs for the test password and token; check every commit for keys | 0 matches; no secrets in Git | 0 and 0; none | Pass | A16 |
+| S13 | Data exposure | Admin user search must not return password hashes | no `passwordHash` field | none | Pass | B13 |
+| S14 | Suspended account | Suspended user logs in with the correct password | 403 `ACCOUNT_SUSPENDED` | 403 | Pass | B17 |
+| S15 | CORS | Preflight from our website / from `http://evil.example` | allowed / no allow header | as expected | Pass | A15 |
+| S16 | Route not exposed | `DELETE /api/users/me` (not declared in API Gateway) | 404 from API Gateway | `{"message":"Not Found"}` | Pass | A14 |
+
+*[Mohamed: add tests for viewing another student's ticket, full event, duplicate registration, invalid ticket code.]*
+
+## 13. Integrated testing
+
+*[To be completed when all services are deployed.]*
+
+Main end-to-end workflow to test on the deployed app: sign up (S1) → request organiser role (S1) → admin
+approves (S1) → organiser creates and publishes an event (S2a) → student sees it in the catalogue (S2b) →
+student registers (S3) → confirmation email (S3 + Resend) → organiser sees the attendee list and checks the
+student in (S3) → organiser tries to delete the event (S2a, must be refused because of the registration).
+
+Already tested across S1 and S2a (deployed, in the browser): sign up → organiser request → admin approval →
+the user logs in again as Organiser → creates, publishes and edits an event (W8 to W15).
+Re-test needed: the S2a rules that depend on registrations (C17 to C19) were tested by simulating
+`registeredCount = 5`; they must be re-run with real registrations.
+
+## 14. Cost and resource statement
+
+| Resource | Amount | Cost on real AWS for this coursework |
+|---|---|---|
+| Lambda | 5 functions, 128 MB default, 10 s timeout | Free tier (1M requests/month) |
+| API Gateway HTTP API | 1 API | Free tier (1M calls/month for 12 months) |
+| DynamoDB | 7 tables, on-demand (pay per request), a few hundred items | Free tier (25 GB) |
+| S3 | 2 buckets, a few small files | Free tier |
+| SQS | 2 queues | Free tier (1M requests/month) |
+| Secrets Manager | 2 secrets | About $0.40 per secret per month (the only paid item, about $0.80/month) |
+| CloudWatch | log groups, 4 metric filters, 1 alarm | Free tier (5 GB logs, 10 alarms) |
+
+On Floci everything runs on our own PC and costs nothing.
+
+**How we avoid unnecessary cost:** no servers running all day (Lambda only runs when called); DynamoDB
+on-demand, so nothing is paid when idle; no NAT gateway, load balancer or EC2; small Lambdas with short
+timeouts; the JWT secret is read once and kept in memory, so Secrets Manager is not called on every request;
+test data is small.
+
+**More load at coursework scale:** Lambda starts more copies automatically when more requests arrive, and
+API Gateway and DynamoDB on-demand scale on their own, so a busy event launch does not need any change.
+The login rate limit and the 10 KB body limit stop one client from using a lot of resources. Email sending is
+moved to a queue, so a slow email service does not slow down registration.
+
+## 15. Recovery approach
+
+- **Configuration:** every AWS resource is created by scripts in `infra/` that are safe to run again. After
+  accidental deletion or a misconfiguration: `bash infra/reset-all.sh --yes` (optional, to start clean) then
+  `setup-all.sh`, `deploy-lambda.sh` for each Lambda, `api-gateway.sh`, `monitoring.sh`, `deploy-frontend.sh`.
+  This was tested: everything was deleted and rebuilt from the repository, and `/api/health` answered 200 again
+  (`docs/deployment.md`, recovery test).
+- **IAM policies** live in Git (`infra/iam/`); a wrong change in Floci is undone with `update-policies.sh`.
+- **Data:** Floci keeps tables after a restart (`FLOCI_STORAGE_MODE: persistent`). The rebuild restores the
+  structure but not the data. On real AWS we would turn on DynamoDB point-in-time recovery and S3 versioning.
+- **Compromise:** if the JWT secret leaks, put a new random value in Secrets Manager: all old tokens stop
+  working at once and users log in again. If an admin account is compromised, another admin suspends it.
+  The audit log shows what the account did.
+
+## 16. Limitations
+
+| Limitation | Why | Improvement |
+|---|---|---|
+| Role change or suspension only fully applies when the 1-hour token expires (or at next login) | The role is inside the token, to avoid a database read on every request | Check the user's status in the database in `requireAuth`, or use shorter tokens with refresh tokens |
+| No HTTPS on Floci | Floci runs on `localhost` over HTTP | On real AWS, API Gateway and CloudFront give HTTPS; add HSTS |
+| Alarm has no notification | No email service for alarms on Floci | Send the alarm to an SNS topic with the admins' emails |
+| Login rate limit is per IP + email | Simple and stops guessing on one account | Also limit per IP across all accounts, and add CAPTCHA after several failures |
+| Admin user search and audit log use a table scan | Fine for a university-sized table | Add indexes or paginate results when the tables grow |
+| No data backups on Floci | Floci has no point-in-time recovery | DynamoDB point-in-time recovery and S3 versioning on real AWS |
+| Token kept in `sessionStorage` | Simple for a static website | httpOnly secure cookies to protect the token from scripts |
+| No load test results | Not required, time spent on security | Run a Grafana k6 test as in Lab 08 |
+| CloudWatch logs have no retention period | Default keeps logs forever | Set a 14 or 30 day retention to limit storage cost |
+
+---
+
+# Individual contribution statements
+
+## Adam Abozied (231330)
+
+**Owned components:** S1 Identity & Administration (`backend/identity`, Lambda `eventhub-identity`) and
+S2a Event Management, organiser side (`backend/events-manage`, Lambda `eventhub-events-manage`), plus the
+shared code every Lambda uses (`backend/shared`).
+
+**Functions implemented:**
+- S1: sign up, log in with a rate limit, log out, view and edit my profile, change password, request the
+  organiser role, admin approves or rejects requests, admin searches users and changes role or suspends,
+  admin reads and filters the audit log.
+- S2a: create an event (draft), edit or reschedule, publish / unpublish / cancel (status workflow), delete
+  (only without registrations), my events.
+
+**Frontend:** shared layout, navigation that changes with the role, `js/api.js` (`apiRequest()` adds the token
+and handles expired sessions), sign up, login, profile (edit name, change password, organiser request), admin
+page (requests, users, audit log), my events, create/edit event form, Content-Security-Policy on every page.
+
+**Backend / API:** Express routes → controllers → services in both Lambdas, wrapped with `serverless-http`
+like Lab 07; 17 endpoints with validation and the status codes in section 3.
+
+**Data operations:** DynamoDB with the AWS SDK: query by index (`email-index`, `userId-index`,
+`organiserId-index`), conditional updates (decide a request only once, delete an event only if
+`registeredCount = 0`), atomic counter for failed logins with TTL expiry, scans with filters for the admin pages.
+
+**Security controls:** bcrypt passwords; JWT signed with a secret from Secrets Manager; `requireAuth` and
+`requireRole` used by every Lambda; ownership check on events; input validation; login rate limit; audit
+logging; no password hashes in answers; the IAM policies for my two Lambdas; `create-admin.sh` so admin
+accounts are never created through sign up.
+
+**Infrastructure and monitoring (shared, my part):** `setup-all.sh`, `deploy-lambda.sh`, `api-gateway.sh`,
+`deploy-frontend.sh`, `update-policies.sh`, the CloudWatch metric filters and alarm (`monitoring.sh`,
+`monitoring-report.sh`).
+
+**Tests:** `tests/adam.http`; 17 tests for login (A1 to A17), 20 for profile/organiser/admin (B1 to B20),
+28 for events (C1 to C28), browser tests W1 to W15, the recovery test and the monitoring test. Results in
+`docs/deployment.md`.
+
+**Integration:** the shared auth code is used by every Lambda, `docs/api-contract.md` defines the token,
+error format and table ownership for both of us, and my S2a writes the events that Mohamed's catalogue and
+registrations read.
+
+**Important technical decisions:**
+- One Lambda per service with its own IAM role, so ownership and least privilege are clear.
+- S2 split into two Lambdas (manage / catalogue) so Mohamed's role can only read events.
+- Rate-limit counter in DynamoDB with TTL, because Lambda memory is not shared between requests.
+- Delete and decision rules checked inside DynamoDB (conditions), so two requests at the same time cannot break them.
+- The JWT secret is created randomly inside Secrets Manager, so nobody ever sees it.
+
+**Difficulties and how they were solved:**
+- On Lambda every POST failed with "Name is required", although it worked on my PC. `serverless-http` puts the
+  body on `req.body` as raw bytes and Express 5 then skips JSON parsing. Fixed with `parseLambdaBody` in
+  `shared/http.js` and re-tested on the deployed API.
+- The rate-limit test seemed to fail on Lambda; checking the DynamoDB table showed my test had a successful
+  login in the middle, which correctly reset the counter. The code was right, the test was wrong.
+- A form did not hide while a request was pending: the CSS `form { display: grid }` overrode the `hidden`
+  attribute. Fixed with a `[hidden]` rule.
+- The request log showed `/audit-logs` instead of `/api/admin/audit-logs` (inside a router `req.path` is
+  relative). Fixed by using `req.originalUrl`.
+- Changing an IAM policy file did not change Floci, because the setup script only creates policies. Added
+  `update-policies.sh`.
+
+**Repository evidence:** pull requests #1 to #8 on https://github.com/aboziedd/eventhub/pulls?q=is%3Apr+is%3Aclosed
+(commits prefixed `S1:`, `S2a:`, `Frontend:`, `Monitoring:`).
+
+*[Screenshots to add: sign up and login pages, admin page, my events, event form, an API test in REST Client, the CloudWatch alarm.]*
+
+## Mohamed (245657)
+
+*[Mohamed: same structure: owned components, functions, frontend, backend/API, data operations, security
+controls, tests, integration, decisions, difficulties, repository evidence.]*
