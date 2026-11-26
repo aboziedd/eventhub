@@ -1,0 +1,7 @@
+[
+  {
+    "IndexName": "organiserId-index",
+    "KeySchema": [{ "AttributeName": "organiserId", "KeyType": "HASH" }],
+    "Projection": { "ProjectionType": "ALL" }
+  }
+]

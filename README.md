@@ -54,4 +54,13 @@ bash infra/setup-all.sh                                   # create tables, secre
 bash infra/check.sh                                       # list what exists
 ```
 
-More detail in [infra/README.md](infra/README.md). Lambdas and API Gateway are added in Step 3.
+Then deploy the API:
+
+```bash
+bash infra/deploy-lambda.sh identity    # zip + deploy a Lambda
+bash infra/api-gateway.sh               # routes from infra/routes.txt
+source infra/api-vars.sh                # prints API_URL
+curl $API_URL/api/health                # {"status":"ok",...,"runtime":"lambda"}
+```
+
+More detail in [infra/README.md](infra/README.md). Test results are recorded in [docs/deployment.md](docs/deployment.md).

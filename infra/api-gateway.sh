@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Creates the HTTP API in front of our Lambdas (same commands as Lab 07 Part 3, Way B).
+#   bash infra/api-gateway.sh
+# Safe to run again: existing routes are skipped. Add new routes to the lists below.
+export AWS_PROFILE=floci AWS_PAGER="" MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")/.."
+
+echo "1/4 Create the API (or reuse it if it exists)"
+source infra/api-vars.sh > /dev/null
+if [ -z "$API_ID" ]; then
+  API_ID=$(aws apigatewayv2 create-api --name eventhub-http-api \
+    --protocol-type HTTP --query ApiId --output text)
+fi
+echo "  API_ID=$API_ID"
+
+# Connect the API to one Lambda function (an "integration"). Reuses it if it already exists.
+connect() {
+  local URI=arn:aws:lambda:us-east-1:000000000000:function:$1
+  local ID
+  ID=$(aws apigatewayv2 get-integrations --api-id $API_ID \
+    --query "Items[?IntegrationUri=='$URI'].IntegrationId | [0]" --output text)
+  if [ "$ID" = "None" ] || [ -z "$ID" ]; then
+    ID=$(aws apigatewayv2 create-integration --api-id $API_ID \
+      --integration-type AWS_PROXY --payload-format-version 2.0 \
+      --integration-uri $URI --query IntegrationId --output text)
+  fi
+  echo $ID
+}
+
+echo "2/4 Routes (anything not listed here gets 404 from API Gateway)"
+
+# S1 Identity & Administration (Adam) -> eventhub-identity
+IDENTITY=$(connect eventhub-identity)
+for ROUTE in "GET /api/health"; do
+  aws apigatewayv2 create-route --api-id $API_ID --route-key "$ROUTE" \
+    --target integrations/$IDENTITY > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
+done
+
+echo "3/4 Publish on stage \$default with auto-deploy"
+aws apigatewayv2 create-stage --api-id $API_ID --stage-name '$default' --auto-deploy > /dev/null 2>&1
+
+echo "4/4 Allow only this API to call the Lambda (resource policy)"
+for FN in eventhub-identity; do
+  aws lambda add-permission --function-name $FN --statement-id apigw-invoke \
+    --action lambda:InvokeFunction --principal apigateway.amazonaws.com \
+    --source-arn "arn:aws:execute-api:us-east-1:000000000000:$API_ID/*" > /dev/null 2>&1
+done
+
+echo "API_URL=http://$API_ID.execute-api.localhost.floci.io:4566"

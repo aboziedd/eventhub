@@ -1,0 +1,9 @@
+# Integration tests for the deployed API (VS Code REST Client: click "Send Request").
+# Set baseUrl to your API_URL (run: source infra/api-vars.sh)
+@baseUrl = http://70a71e8aab.execute-api.localhost.floci.io:4566
+
+### T2 Health check through API Gateway -> 200, runtime: lambda
+GET {{baseUrl}}/api/health
+
+### T3 Route not declared in API Gateway -> 404 {"message":"Not Found"}
+DELETE {{baseUrl}}/api/health
