@@ -33,9 +33,16 @@ echo "2/4 Routes (anything not listed here gets 404 from API Gateway)"
 IDENTITY=$(connect eventhub-identity)
 for ROUTE in "GET /api/health" \
              "POST /api/auth/register" "POST /api/auth/login" "POST /api/auth/logout" \
-             "GET /api/users/me" \
+             "GET /api/users/me" "PATCH /api/users/me" \
+             "POST /api/organiser-requests" "GET /api/organiser-requests/me" \
+             "GET /api/admin/users" "PATCH /api/admin/users/{id}" \
+             "GET /api/admin/organiser-requests" "PATCH /api/admin/organiser-requests/{id}" \
+             "GET /api/admin/audit-logs" \
              "OPTIONS /api/auth/register" "OPTIONS /api/auth/login" "OPTIONS /api/auth/logout" \
-             "OPTIONS /api/users/me"; do
+             "OPTIONS /api/users/me" "OPTIONS /api/organiser-requests" "OPTIONS /api/organiser-requests/me" \
+             "OPTIONS /api/admin/users" "OPTIONS /api/admin/users/{id}" \
+             "OPTIONS /api/admin/organiser-requests" "OPTIONS /api/admin/organiser-requests/{id}" \
+             "OPTIONS /api/admin/audit-logs"; do
   aws apigatewayv2 create-route --api-id $API_ID --route-key "$ROUTE" \
     --target integrations/$IDENTITY > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
 done
