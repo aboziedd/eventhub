@@ -15,6 +15,9 @@
 # --- Installed packages (re-created with "npm install") ---
 node_modules/
 
+# --- Copies of backend/shared inside each Lambda (re-created by scripts/copy-shared.js) ---
+backend/*/shared/
+
 # --- Build output (re-created by scripts): Lambda zips, test output ---
 *.zip
 out/

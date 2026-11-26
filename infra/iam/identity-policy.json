@@ -17,6 +17,12 @@
       ]
     },
     {
+      "Sid": "ClearFailedLoginsAfterSuccess",
+      "Effect": "Allow",
+      "Action": "dynamodb:DeleteItem",
+      "Resource": "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-login-attempts"
+    },
+    {
       "Sid": "AuditLogWriteAndRead",
       "Effect": "Allow",
       "Action": ["dynamodb:PutItem", "dynamodb:Scan", "dynamodb:Query"],
