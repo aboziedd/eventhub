@@ -10,6 +10,9 @@ const eventRoutes = require('./routes/events');
 
 const app = express();
 
+// Do not tell visitors which framework we use (removes the "X-Powered-By: Express" header)
+app.disable('x-powered-by');
+
 // Log every request with its status code (JSON, used by the CloudWatch metric filters)
 app.use(requestLogger);
 

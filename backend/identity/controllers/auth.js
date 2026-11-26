@@ -47,10 +47,13 @@ async function login(req, res, next) {
 
     const cleanEmail = email.trim().toLowerCase();
     const ip = clientIp(req);
+    // What goes into the audit log: the email only if it looks like an email. If someone pastes their
+    // password into the email box by mistake, we must not store that text in the logs.
+    const loggedEmail = checkEmail(cleanEmail) ? '(not an email)' : cleanEmail;
 
     // Rate limit: too many failures for this IP + email -> 429, the password is not even checked
     if (await loginAttempts.isBlocked(ip, cleanEmail)) {
-      await writeAudit({ action: 'LOGIN_BLOCKED', targetType: 'user', details: { email: cleanEmail }, ip });
+      await writeAudit({ action: 'LOGIN_BLOCKED', targetType: 'user', details: { email: loggedEmail }, ip });
       return sendError(res, 429, 'TOO_MANY_ATTEMPTS',
         `Too many failed logins. Try again in ${loginAttempts.LOCK_MINUTES} minutes.`);
     }
@@ -61,7 +64,7 @@ async function login(req, res, next) {
     // Same answer for "no such email" and "wrong password", so attackers cannot find valid emails
     if (!user || !passwordOk) {
       await loginAttempts.recordFailure(ip, cleanEmail);
-      await writeAudit({ action: 'LOGIN_FAILED', actorId: user ? user.id : null, targetType: 'user', details: { email: cleanEmail }, ip });
+      await writeAudit({ action: 'LOGIN_FAILED', actorId: user ? user.id : null, targetType: 'user', details: { email: loggedEmail }, ip });
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
     }
 

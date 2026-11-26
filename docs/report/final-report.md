@@ -304,9 +304,16 @@ role blocked, invalid input rejected, brute force blocked, monitoring alarm).
 
 ## 11. Log and monitoring evidence
 
-*[Screenshot: Floci console → CloudWatch → alarm `eventhub-failed-logins-high` in state ALARM.]*
-*[Screenshot: CloudWatch log group `/aws/lambda/eventhub-identity` showing `LOGIN_FAILED` audit lines.]*
-*[Screenshot: admin page audit log filtered to `LOGIN_FAILED`.]*
+![Alarm in ALARM state](screenshots/01-alarm.png)
+*Figure 1: Floci console, CloudWatch: alarm `eventhub-failed-logins-high` in state ALARM after the controlled attack.*
+
+![LOGIN_FAILED lines in CloudWatch Logs](screenshots/02-logs.png)
+*Figure 2: CloudWatch Logs, `/aws/lambda/eventhub-identity`, filtered on `LOGIN_FAILED`: five failures for the same
+account from the same IP within one second. The email and IP are logged, the password is not.*
+
+![Audit log on the admin page](screenshots/03-admin-audit-log.png)
+*Figure 3: the admin page audit log filtered to `LOGIN_FAILED`: five failures in a row on one account, after which
+the rate limit locked it.*
 
 **What is logged.** Each request: `{"type":"request","method":"GET","path":"/api/admin/users","status":403,"ms":4,"userId":"..."}`.
 Each security event: `{"type":"audit","action":"LOGIN_FAILED","actorId":...,"ip":"127.0.0.1","details":{"email":"..."}}`
@@ -362,6 +369,16 @@ Controlled tests against our own deployed API (full lists: `docs/deployment.md`,
 | S14 | Suspended account | Suspended user logs in with the correct password | 403 `ACCOUNT_SUSPENDED` | 403 | Pass | B17 |
 | S15 | CORS | Preflight from our website / from `http://evil.example` | allowed / no allow header | as expected | Pass | A15 |
 | S16 | Route not exposed | `DELETE /api/users/me` (not declared in API Gateway) | 404 from API Gateway | `{"message":"Not Found"}` | Pass | A14 |
+| S17 | Secret exposure review | Log in with `someone@bue.edu.eg / MySecretPass1` typed into the email box | the log stores `(not an email)`, the text is never logged | `"email":"(not an email)"`, 0 log matches for `MySecretPass1` | Pass (after fix) | `docs/deployment.md` |
+| S18 | Information leak | Response headers of the API | no `X-Powered-By: Express` | header removed | Pass (after fix) | `curl -i` |
+
+![Unauthenticated request refused](screenshots/07-unauthenticated-401.png)
+*Figure 4 (S1): `GET http://70a71e8aab.execute-api.localhost.floci.io:4566/api/users/me` opened with no login:
+the API answers 401 with `UNAUTHENTICATED`.*
+
+![Event form validation](screenshots/06-event-form-validation.png)
+*Figure 5 (S9): the event form with an end time before the start time is refused with a clear message
+(the API refuses the same request with 400).*
 
 *[Mohamed: add tests for viewing another student's ticket, full event, duplicate registration, invalid ticket code.]*
 
@@ -495,11 +512,23 @@ registrations read.
   relative). Fixed by using `req.originalUrl`.
 - Changing an IAM policy file did not change Floci, because the setup script only creates policies. Added
   `update-policies.sh`.
+- While testing, the email and password were pasted together into the email box, and the failed-login audit
+  entry stored that text, so a password could end up in the logs. Fixed: the log now only stores the email
+  if it really looks like an email, otherwise `(not an email)` (test S17).
+- A `curl -i` test showed the header `X-Powered-By: Express`, which tells attackers our framework. Removed
+  with `app.disable('x-powered-by')` in both Lambdas (test S18).
 
 **Repository evidence:** pull requests #1 to #8 on https://github.com/aboziedd/eventhub/pulls?q=is%3Apr+is%3Aclosed
 (commits prefixed `S1:`, `S2a:`, `Frontend:`, `Monitoring:`).
 
-*[Screenshots to add: sign up and login pages, admin page, my events, event form, an API test in REST Client, the CloudWatch alarm.]*
+![Admin page, users](screenshots/04-admin-users.png)
+*Figure 6: admin page: every user with role and status, a suspended user with Reactivate, and the admin's own
+row without buttons (an admin cannot change their own account).*
+
+![My events](screenshots/05-my-events.png)
+*Figure 7: an approved organiser's "My events" page with the actions allowed for a published event.*
+
+Also see Figures 1 to 5 (alarm, logs, audit log, unauthenticated request, form validation).
 
 ## Mohamed (245657)
 
