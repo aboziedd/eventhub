@@ -12,9 +12,11 @@ Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub
 | `setup-all.sh` | Creates all tables, secrets, queues, buckets and IAM roles. Safe to run again |
 | `check.sh` | Lists what exists on Floci (read-only) |
 | `reset-all.sh --yes` | Deletes everything (used to test recovery) |
+| `dynamodb/*-indexes.json` | The extra search indexes for each table |
+| `dynamodb/categories-seed.json` | The 6 event categories |
+| `sqs/email-queue-attributes.json` | Email queue settings, including the dead-letter queue after 3 failures |
 | `deploy-lambda.sh <folder>` | Installs, zips and deploys one `backend/<folder>` as a Lambda (create or update) |
-| `routes.txt` | The list of routes API Gateway allows, and which Lambda each one goes to |
-| `api-gateway.sh` | Creates the HTTP API, its routes, the `$default` stage and the invoke permissions |
+| `api-gateway.sh` | Creates the HTTP API, its routes (listed inside the script), the `$default` stage and the invoke permissions |
 | `api-vars.sh` | `source` it to get `$API_ID` and `$API_URL` (like `lab7-vars.sh` in Lab 07) |
 | `iam/trust-policy.json` | WHO may use the roles: only the Lambda service |
 | `iam/<function>-policy.json` | WHAT each Lambda may do (least privilege) |

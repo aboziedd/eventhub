@@ -1,64 +1,49 @@
 #!/usr/bin/env bash
-# Creates (or updates) the HTTP API in front of our Lambdas (Lab 07 Part 3, Way B).
+# Creates the HTTP API in front of our Lambdas (same commands as Lab 07 Part 3, Way B).
 #   bash infra/api-gateway.sh
-# Reads infra/routes.txt. Run it again after adding routes: existing ones are skipped.
-source "$(dirname "$0")/api-vars.sh" > /dev/null
+# Safe to run again: existing routes are skipped. Add new routes to the lists below.
+export AWS_PROFILE=floci AWS_PAGER="" MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")/.."
 
-echo "1/4 HTTP API"
+echo "1/4 Create the API (or reuse it if it exists)"
+source infra/api-vars.sh > /dev/null
 if [ -z "$API_ID" ]; then
-  API_ID=$(aws apigatewayv2 create-api --name "$API_NAME" --protocol-type HTTP --query ApiId --output text)
-  echo "  created $API_NAME ($API_ID)"
-else
-  echo "  [skip] $API_NAME exists ($API_ID)"
+  API_ID=$(aws apigatewayv2 create-api --name eventhub-http-api \
+    --protocol-type HTTP --query ApiId --output text)
 fi
+echo "  API_ID=$API_ID"
 
-# One integration per Lambda: "requests for these routes go to this function"
-integration_for() {
-  local fn=$1
-  local uri="arn:aws:lambda:$AWS_REGION:$ACCOUNT:function:$fn"
-  local id
-  id=$(aws apigatewayv2 get-integrations --api-id "$API_ID" \
-         --query "Items[?IntegrationUri=='$uri'].IntegrationId | [0]" --output text)
-  if [ -z "$id" ] || [ "$id" = "None" ]; then
-    id=$(aws apigatewayv2 create-integration --api-id "$API_ID" \
-           --integration-type AWS_PROXY --payload-format-version 2.0 \
-           --integration-uri "$uri" --query IntegrationId --output text)
+# Connect the API to one Lambda function (an "integration"). Reuses it if it already exists.
+connect() {
+  local URI=arn:aws:lambda:us-east-1:000000000000:function:$1
+  local ID
+  ID=$(aws apigatewayv2 get-integrations --api-id $API_ID \
+    --query "Items[?IntegrationUri=='$URI'].IntegrationId | [0]" --output text)
+  if [ "$ID" = "None" ] || [ -z "$ID" ]; then
+    ID=$(aws apigatewayv2 create-integration --api-id $API_ID \
+      --integration-type AWS_PROXY --payload-format-version 2.0 \
+      --integration-uri $URI --query IntegrationId --output text)
   fi
-  echo "$id"
+  echo $ID
 }
 
-echo "2/4 Routes from infra/routes.txt"
-EXISTING=$(aws apigatewayv2 get-routes --api-id "$API_ID" --query 'Items[].RouteKey' --output text)
-FUNCTIONS=""
-while read -r METHOD ROUTE_PATH FOLDER; do
-  case "$METHOD" in ''|\#*) continue ;; esac        # skip empty lines and comments
-  FN="$PREFIX-$FOLDER"
-  KEY="$METHOD $ROUTE_PATH"
-  if echo "$EXISTING" | tr '\t' '\n' | grep -qxF "$KEY"; then
-    echo "  [skip] $KEY"
-  else
-    INTEGRATION_ID=$(integration_for "$FN")
-    aws apigatewayv2 create-route --api-id "$API_ID" --route-key "$KEY" \
-      --target "integrations/$INTEGRATION_ID" > /dev/null
-    echo "  [ok]   $KEY -> $FN"
-  fi
-  FUNCTIONS="$FUNCTIONS $FN"
-done < infra/routes.txt
+echo "2/4 Routes (anything not listed here gets 404 from API Gateway)"
 
-echo "3/4 Stage \$default (auto-deploy)"
-if aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name '$default' > /dev/null 2>&1; then
-  echo "  [skip] \$default exists"
-else
-  aws apigatewayv2 create-stage --api-id "$API_ID" --stage-name '$default' --auto-deploy > /dev/null
-  echo "  [ok]   \$default"
-fi
+# S1 Identity & Administration (Adam) -> eventhub-identity
+IDENTITY=$(connect eventhub-identity)
+for ROUTE in "GET /api/health"; do
+  aws apigatewayv2 create-route --api-id $API_ID --route-key "$ROUTE" \
+    --target integrations/$IDENTITY > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
+done
 
-echo "4/4 Allow ONLY this API to call each Lambda (resource policy)"
-for FN in $(echo "$FUNCTIONS" | tr ' ' '\n' | sort -u); do
-  aws lambda add-permission --function-name "$FN" --statement-id apigw-invoke \
+echo "3/4 Publish on stage \$default with auto-deploy"
+aws apigatewayv2 create-stage --api-id $API_ID --stage-name '$default' --auto-deploy > /dev/null 2>&1
+
+echo "4/4 Allow only this API to call the Lambda (resource policy)"
+for FN in eventhub-identity; do
+  aws lambda add-permission --function-name $FN --statement-id apigw-invoke \
     --action lambda:InvokeFunction --principal apigateway.amazonaws.com \
-    --source-arn "arn:aws:execute-api:$AWS_REGION:$ACCOUNT:$API_ID/*" > /dev/null 2>&1 \
-    && echo "  [ok]   $FN" || echo "  [skip] $FN (permission already added)"
+    --source-arn "arn:aws:execute-api:us-east-1:000000000000:$API_ID/*" > /dev/null 2>&1
 done
 
 echo "API_URL=http://$API_ID.execute-api.localhost.floci.io:4566"

@@ -1,0 +1,10 @@
+{
+  "eventhub-categories": [
+    { "PutRequest": { "Item": { "id": { "S": "workshop" },    "name": { "S": "Workshop" } } } },
+    { "PutRequest": { "Item": { "id": { "S": "talk" },        "name": { "S": "Talk" } } } },
+    { "PutRequest": { "Item": { "id": { "S": "competition" }, "name": { "S": "Competition" } } } },
+    { "PutRequest": { "Item": { "id": { "S": "sport" },       "name": { "S": "Sport" } } } },
+    { "PutRequest": { "Item": { "id": { "S": "trip" },        "name": { "S": "Trip" } } } },
+    { "PutRequest": { "Item": { "id": { "S": "social" },      "name": { "S": "Social" } } } }
+  ]
+}

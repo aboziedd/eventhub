@@ -1,0 +1,17 @@
+[
+  {
+    "IndexName": "eventId-index",
+    "KeySchema": [{ "AttributeName": "eventId", "KeyType": "HASH" }],
+    "Projection": { "ProjectionType": "ALL" }
+  },
+  {
+    "IndexName": "userId-index",
+    "KeySchema": [{ "AttributeName": "userId", "KeyType": "HASH" }],
+    "Projection": { "ProjectionType": "ALL" }
+  },
+  {
+    "IndexName": "ticketCode-index",
+    "KeySchema": [{ "AttributeName": "ticketCode", "KeyType": "HASH" }],
+    "Projection": { "ProjectionType": "ALL" }
+  }
+]
