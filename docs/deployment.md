@@ -235,6 +235,15 @@ the same `userId` in the request lines means one user is trying pages their role
 Problem found and fixed: inside an Express router `req.path` only has the part after the router prefix
 (`/audit-logs` instead of `/api/admin/audit-logs`), so the request log now uses `req.originalUrl` without the query string.
 
+### Fixes found while taking the report screenshots (26 Nov 2026)
+
+- **Password text in the audit log.** The email and password were pasted together into the email box, and the
+  failed-login entry stored that text. Now the log only stores the email if it looks like an email, otherwise
+  `(not an email)`. Test: login with `someone@bue.edu.eg / MySecretPass1` in the email box → log shows
+  `"email":"(not an email)"`, 0 matches for `MySecretPass1` in CloudWatch Logs. Pass.
+- **`X-Powered-By: Express` header** was sent by both Lambdas. Removed with `app.disable('x-powered-by')`;
+  `curl -i` on `/api/users/me` and `/api/events/mine` no longer shows it. Pass.
+
 Limitation: the alarm has no notification target (on real AWS it would send an SNS email to the admins).
 
 Notes:
