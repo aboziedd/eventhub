@@ -26,6 +26,9 @@ function buildNav() {
 
   if (user) {
     nav.append(navLink('profile.html', 'My profile'));
+    if (user.role === 'Admin') {
+      nav.append(navLink('admin.html', 'Admin'));
+    }
 
     const who = document.createElement('span');
     who.className = 'nav-user';

@@ -24,6 +24,44 @@
         </dl>
         <p id="page-message" class="message" aria-live="polite"></p>
     </section>
+
+    <section class="panel">
+        <h2>Change name</h2>
+        <form id="name-form" novalidate>
+            <label for="new-name">New name</label>
+            <input id="new-name" type="text" minlength="2" maxlength="60" required>
+            <button type="submit">Save name</button>
+        </form>
+        <p id="name-message" class="message" aria-live="polite"></p>
+    </section>
+
+    <section class="panel">
+        <h2>Change password</h2>
+        <form id="password-form" novalidate>
+            <label for="current-password">Current password</label>
+            <input id="current-password" type="password" required>
+            <label for="new-password">New password</label>
+            <input id="new-password" type="password" minlength="8" maxlength="72" required>
+            <p class="hint">At least 8 characters, with a letter and a number.</p>
+            <button type="submit">Change password</button>
+        </form>
+        <p id="password-message" class="message" aria-live="polite"></p>
+    </section>
+
+    <!-- Only shown to Students (the API also refuses requests from other roles) -->
+    <section class="panel" id="organiser-panel" hidden>
+        <h2>Become an organiser</h2>
+        <p class="hint">Run a club or society? Ask an admin to let you publish events.</p>
+        <div id="my-requests"></div>
+        <form id="request-form" novalidate>
+            <label for="club-name">Club or society name</label>
+            <input id="club-name" type="text" minlength="2" maxlength="80" required>
+            <label for="reason">Why do you need organiser access?</label>
+            <textarea id="reason" minlength="10" maxlength="500" required></textarea>
+            <button type="submit">Send request</button>
+        </form>
+        <p id="request-message" class="message" aria-live="polite"></p>
+    </section>
 </main>
 <script src="js/config.js" defer></script>
 <script src="js/api.js" defer></script>

@@ -2,6 +2,11 @@
     box-sizing: border-box;
 }
 
+/* Make the HTML "hidden" attribute win over display rules like "form { display: grid }" */
+[hidden] {
+    display: none !important;
+}
+
 body {
     margin: 0;
     font-family: Arial, sans-serif;
@@ -117,6 +122,59 @@ button:disabled {
 
 .message.success {
     color: #027a48;
+}
+
+/* Tables (admin page) */
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 1rem;
+}
+
+th, td {
+    padding: 0.5rem;
+    text-align: left;
+    border-bottom: 1px solid #e4e7eb;
+    vertical-align: middle;
+}
+
+td select {
+    width: auto;
+    padding: 0.35rem;
+    margin-right: 0.5rem;
+}
+
+.small-button {
+    width: auto;
+    padding: 0.35rem 0.75rem;
+    margin-right: 0.5rem;
+}
+
+.inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.inline-form input,
+.inline-form select {
+    flex: 1;
+    min-width: 150px;
+}
+
+.inline-form button {
+    width: auto;
+}
+
+.request-card {
+    border: 1px solid #e4e7eb;
+    border-radius: 8px;
+    padding: 1rem;
+    margin-bottom: 0.75rem;
+}
+
+.request-card h3 {
+    margin-top: 0;
 }
 
 /* Profile details */

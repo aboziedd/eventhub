@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://*.execute-api.localhost.floci.io:4566">
+    <title>Admin - EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container">
+    <p id="page-message" class="message" aria-live="polite"></p>
+
+    <section class="panel">
+        <h2>Organiser requests waiting</h2>
+        <div id="requests"></div>
+    </section>
+
+    <section class="panel">
+        <h2>Users</h2>
+        <form id="search-form" class="inline-form">
+            <input id="search" type="search" maxlength="100" placeholder="Search by name or email">
+            <button type="submit">Search</button>
+        </form>
+        <table>
+            <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="users"></tbody>
+        </table>
+    </section>
+
+    <section class="panel">
+        <h2>Audit log</h2>
+        <form id="audit-form" class="inline-form">
+            <select id="audit-action">
+                <option value="">All actions</option>
+                <option>LOGIN_FAILED</option>
+                <option>LOGIN_BLOCKED</option>
+                <option>LOGIN_SUCCESS</option>
+                <option>USER_REGISTERED</option>
+                <option>USER_UPDATED_BY_ADMIN</option>
+                <option>ORGANISER_REQUESTED</option>
+                <option>ORGANISER_APPROVED</option>
+                <option>ORGANISER_REJECTED</option>
+                <option>PASSWORD_CHANGED</option>
+            </select>
+            <input id="audit-from" type="date">
+            <button type="submit">Filter</button>
+        </form>
+        <table>
+            <thead>
+            <tr><th>Time</th><th>Action</th><th>By (user id)</th><th>Target</th><th>IP</th></tr>
+            </thead>
+            <tbody id="audit"></tbody>
+        </table>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/admin.js" defer></script>
+</body>
+</html>
