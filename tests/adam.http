@@ -1,0 +1,73 @@
+# Adam's tests: S1 Identity (VS Code REST Client: click "Send Request" above each test).
+# baseUrl = your API_URL (run: source infra/api-vars.sh). For the local server use http://localhost:3001
+@baseUrl = http://70a71e8aab.execute-api.localhost.floci.io:4566
+@email = adam.demo@bue.edu.eg
+@password = Passw0rd!
+
+### A1 Register a Student (the "role" field is ignored) -> 201, role Student
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{ "name": "Adam Demo", "email": "{{email}}", "password": "{{password}}", "role": "Admin" }
+
+### A2 Register the same email again -> 409 EMAIL_TAKEN
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{ "name": "Adam Demo", "email": "{{email}}", "password": "{{password}}" }
+
+### A3 Invalid email -> 400 VALIDATION_ERROR
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{ "name": "X Y", "email": "not-an-email", "password": "{{password}}" }
+
+### A4 Weak password -> 400 VALIDATION_ERROR
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{ "name": "X Y", "email": "weak@bue.edu.eg", "password": "short" }
+
+### A5 Body that is not JSON -> 415
+POST {{baseUrl}}/api/auth/register
+Content-Type: text/plain
+
+hello
+
+### A6 Wrong password -> 401 INVALID_CREDENTIALS (same message as unknown email)
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "Wrong1234" }
+
+### A7 Login -> 200 with a token
+# @name login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+### A8 My profile with the token -> 200 (no password hash in the answer)
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{login.response.body.token}}
+
+### A9 My profile without a token -> 401 UNAUTHENTICATED
+GET {{baseUrl}}/api/users/me
+
+### A10 Tampered token -> 401
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{login.response.body.token}}x
+
+### A11 Logout -> 204
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{login.response.body.token}}
+
+### A12 Route not declared in API Gateway -> 404 {"message":"Not Found"}
+DELETE {{baseUrl}}/api/users/me
+Authorization: Bearer {{login.response.body.token}}
+
+### A13 Brute force: send A6 five times in a row, then this -> 429 TOO_MANY_ATTEMPTS
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
