@@ -71,3 +71,79 @@ POST {{baseUrl}}/api/auth/login
 Content-Type: application/json
 
 { "email": "{{email}}", "password": "{{password}}" }
+
+# ---------------------------------------------------------------
+# Profile, organiser requests and admin (log in as a Student first with A7,
+# and as an Admin with B0; create an admin with: bash infra/create-admin.sh)
+
+### B1 Change my name (a "role" field is ignored) -> 200
+PATCH {{baseUrl}}/api/users/me
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "name": "Adam D.", "role": "Admin" }
+
+### B2 Change password with the wrong current password -> 400 WRONG_PASSWORD
+PATCH {{baseUrl}}/api/users/me
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "currentPassword": "Nope12345", "newPassword": "NewPassw0rd" }
+
+### B4 Student asks to become an organiser -> 201 (a second one while pending -> 409)
+POST {{baseUrl}}/api/organiser-requests
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "clubName": "BUE Robotics Club", "reason": "I run the robotics club workshops every month." }
+
+### B6 Student calls an admin route -> 403 FORBIDDEN
+GET {{baseUrl}}/api/admin/users
+Authorization: Bearer {{login.response.body.token}}
+
+### B7 Admin route without a token -> 401
+GET {{baseUrl}}/api/admin/users
+
+### B0 Log in as the admin (fill in your admin's email and password, do not commit them)
+# @name admin
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "admin@eventhub.test", "password": "your-admin-password" }
+
+### B8 Admin lists pending requests -> 200
+GET {{baseUrl}}/api/admin/organiser-requests?status=pending
+Authorization: Bearer {{admin.response.body.token}}
+
+### B9 Admin approves a request (put the request id in the URL) -> 200, user becomes Organiser
+PATCH {{baseUrl}}/api/admin/organiser-requests/REQUEST-ID
+Content-Type: application/json
+Authorization: Bearer {{admin.response.body.token}}
+
+{ "decision": "approved" }
+
+### B13 Admin searches users -> 200 (no password hashes)
+GET {{baseUrl}}/api/admin/users?search=adam
+Authorization: Bearer {{admin.response.body.token}}
+
+### B14 Invalid role -> 400
+PATCH {{baseUrl}}/api/admin/users/USER-ID
+Content-Type: application/json
+Authorization: Bearer {{admin.response.body.token}}
+
+{ "role": "SuperAdmin" }
+
+### B16 Suspend a user -> 200 (their next login -> 403 ACCOUNT_SUSPENDED)
+PATCH {{baseUrl}}/api/admin/users/USER-ID
+Content-Type: application/json
+Authorization: Bearer {{admin.response.body.token}}
+
+{ "status": "suspended" }
+
+### B19 Audit log, only failed logins -> 200
+GET {{baseUrl}}/api/admin/audit-logs?action=LOGIN_FAILED
+Authorization: Bearer {{admin.response.body.token}}
+
+### B20 Audit log with a bad date -> 400
+GET {{baseUrl}}/api/admin/audit-logs?from=yesterday
+Authorization: Bearer {{admin.response.body.token}}

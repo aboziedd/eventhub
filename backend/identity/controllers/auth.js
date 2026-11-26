@@ -5,43 +5,11 @@ const loginAttempts = require('../services/loginAttemptService');
 const { getJwtSecret } = require('../shared/secrets');
 const { writeAudit } = require('../shared/audit');
 const { clientIp } = require('../shared/http');
+const { sendError, checkText, checkEmail, checkPassword } = require('./validate');
 
 const BCRYPT_ROUNDS = 10;
 // Used when the email does not exist, so a wrong email takes as long as a wrong password
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
-
-function sendError(res, status, code, message) {
-  return res.status(status).json({ error: { code, message } });
-}
-
-function checkText(value, label, min, max) {
-  if (typeof value !== 'string') {
-    return `${label} is required.`;
-  }
-  const length = value.trim().length;
-  if (length < min || length > max) {
-    return `${label} must contain between ${min} and ${max} characters.`;
-  }
-  return null;
-}
-
-function checkEmail(email) {
-  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 100) {
-    return 'Email must be a valid email address.';
-  }
-  return null;
-}
-
-function checkPassword(password) {
-  // bcrypt only uses the first 72 bytes, so longer passwords are refused
-  if (typeof password !== 'string' || password.length < 8 || password.length > 72) {
-    return 'Password must contain between 8 and 72 characters.';
-  }
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-    return 'Password must contain at least one letter and one number.';
-  }
-  return null;
-}
 
 // POST /api/auth/register  { name, email, password }  -> 201 new Student account
 async function register(req, res, next) {

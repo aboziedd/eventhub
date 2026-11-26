@@ -87,6 +87,51 @@ Security notes: every page has a Content-Security-Policy (only our own scripts, 
 all API text is shown with `textContent` (never `innerHTML`), and the token is in `sessionStorage`
 (gone when the tab closes). Hiding menu links is only for convenience: the API checks every request.
 
+## Step 6: S1 profile, organiser requests, admin (26 Nov 2026)
+
+New routes: `PATCH /api/users/me`, `POST /api/organiser-requests`, `GET /api/organiser-requests/me`,
+`GET /api/admin/users`, `PATCH /api/admin/users/{id}`, `GET /api/admin/organiser-requests`,
+`PATCH /api/admin/organiser-requests/{id}`, `GET /api/admin/audit-logs`.
+First admin created with `bash infra/create-admin.sh` (password typed hidden, only the bcrypt hash is stored).
+
+API tests (deployed):
+
+| Test | Scenario | Expected | Actual | Result |
+|---|---|---|---|---|
+| B1 | Student changes name, sends `"role":"Admin"` too | 200, role still Student | 200, Student | Pass |
+| B2 | Change password with wrong current password | 400 `WRONG_PASSWORD` | 400 | Pass |
+| B3 | Change password correctly | 200, old password 401, new 200 | as expected | Pass |
+| B4 | Student requests organiser role | 201 pending | 201 | Pass |
+| B5 | Second request while pending | 409 `REQUEST_PENDING` | 409 | Pass |
+| B6 | Student calls `/api/admin/users` (unauthorized role) | 403 | 403 `FORBIDDEN` | Pass |
+| B7 | Admin route without token | 401 | 401 | Pass |
+| B8 | Admin lists pending requests | 200, request listed | 200 | Pass |
+| B9 | Admin approves | 200 approved | 200 | Pass |
+| B10 | Decide the same request again | 409 `ALREADY_DECIDED` | 409 | Pass |
+| B11 | User logs in again after approval | role Organiser | Organiser | Pass |
+| B12 | Organiser sends a request | 403 | 403 | Pass |
+| B13 | Admin searches users | 200, no `passwordHash` | 200, no hash | Pass |
+| B14 | Admin sets role `SuperAdmin` | 400 | 400 | Pass |
+| B15 | Admin changes own role | 403 `CANNOT_CHANGE_SELF` | 403 | Pass |
+| B16 | Admin suspends a user | 200 | 200 | Pass |
+| B17 | Suspended user logs in | 403 `ACCOUNT_SUSPENDED` | 403 | Pass |
+| B18 | Admin updates a user id that does not exist | 404 | 404 | Pass |
+| B19 | Audit log filtered by `ORGANISER_APPROVED` | only that action | 1 entry, all match | Pass |
+| B20 | Audit log `from=yesterday` | 400 | 400 | Pass |
+
+Browser tests:
+
+| Test | Scenario | Result |
+|---|---|---|
+| W8 | Student sends an organiser request from My profile; form hides while pending | Pass (after fixing CSS: `[hidden]` was overridden by `form { display: grid }`) |
+| W9 | Student opens `admin.html` by typing the address | no Admin link, API message "You do not have permission to do this.", no data shown: Pass |
+| W10 | Admin opens the admin page, approves the request | "Request approved.", user shown as Organiser: Pass |
+| W11 | Audit log filtered to `LOGIN_FAILED` | 18 rows, all `LOGIN_FAILED`, repeated failures per account visible: Pass |
+
+Known limitation: the role is inside the login token, so a role change or suspension fully applies when the
+current token expires (max 1 hour) or the user logs in again. Suspended users are refused at login straight away.
+Improvement: check the user's status in the database on every request (costs one extra read per request).
+
 Notes:
 - The first call is slow because Floci downloads the Node.js Lambda runtime once (cold start).
 - `{"message":"Not Found"}` comes from API Gateway (route not allowed, Lambda never ran).

@@ -11,6 +11,7 @@ Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub
 | `lib.sh` | Every resource name in one place. All scripts load it |
 | `setup-all.sh` | Creates all tables, secrets, queues, buckets and IAM roles. Safe to run again |
 | `check.sh` | Lists what exists on Floci (read-only) |
+| `create-admin.sh` | Creates an Admin account (password typed hidden, only the hash is stored) |
 | `update-policies.sh` | Pushes changed `iam/*-policy.json` files to Floci |
 | `reset-all.sh --yes` | Deletes everything (used to test recovery) |
 | `dynamodb/*-indexes.json` | The extra search indexes for each table |

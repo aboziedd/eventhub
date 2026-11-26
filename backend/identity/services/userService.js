@@ -3,7 +3,7 @@
 const { randomUUID } = require('crypto');
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const {
-  DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand
+  DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand, ScanCommand
 } = require('@aws-sdk/lib-dynamodb');
 
 const TABLE = process.env.USERS_TABLE;
@@ -41,6 +41,47 @@ async function createUser({ name, email, passwordHash }) {
   return user;
 }
 
+// Change some fields of one user, e.g. { name } or { role } or { status } or { passwordHash }.
+// Returns the updated user, or null if the user does not exist.
+async function updateUser(id, changes) {
+  const names = {};
+  const values = { ':now': new Date().toISOString() };
+  const parts = ['#updatedAt = :now'];
+  names['#updatedAt'] = 'updatedAt';
+
+  Object.entries(changes).forEach(([field, value], i) => {
+    names[`#f${i}`] = field;          // #f0 = "name", #f1 = "status"... (some are reserved words)
+    values[`:v${i}`] = value;
+    parts.push(`#f${i} = :v${i}`);
+  });
+
+  try {
+    const result = await db.send(new UpdateCommand({
+      TableName: TABLE,
+      Key: { id },
+      UpdateExpression: `SET ${parts.join(', ')}`,
+      ConditionExpression: 'attribute_exists(id)',   // only update users that exist
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+      ReturnValues: 'ALL_NEW'
+    }));
+    return result.Attributes;
+  } catch (error) {
+    if (error.name === 'ConditionalCheckFailedException') return null;
+    throw error;
+  }
+}
+
+// Admin search: every user whose name or email contains the text (not case sensitive).
+// Scan reads the whole table, which is fine for a university-sized user list.
+async function listUsers(search = '') {
+  const result = await db.send(new ScanCommand({ TableName: TABLE }));
+  const text = search.trim().toLowerCase();
+  return result.Items
+    .filter((u) => !text || u.name.toLowerCase().includes(text) || u.email.includes(text))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 // What the API may show about a user
 function publicUser(user) {
   return {
@@ -53,4 +94,4 @@ function publicUser(user) {
   };
 }
 
-module.exports = { findByEmail, findById, createUser, publicUser };
+module.exports = { findByEmail, findById, createUser, updateUser, listUsers, publicUser };
