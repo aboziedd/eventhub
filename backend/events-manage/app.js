@@ -5,16 +5,13 @@ require('dotenv').config({ quiet: true });
 
 const express = require('express');
 const cors = require('cors');
-const { requireJson, parseLambdaBody } = require('./shared/http');
+const { requireJson, parseLambdaBody, requestLogger } = require('./shared/http');
 const eventRoutes = require('./routes/events');
 
 const app = express();
 
-// Log every request
-app.use((req, res, next) => {
-  console.log(`${new Date().toISOString()} ${req.method} ${req.originalUrl}`);
-  next();
-});
+// Log every request with its status code (JSON, used by the CloudWatch metric filters)
+app.use(requestLogger);
 
 // Only our own website may call the API from a browser
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:8080')

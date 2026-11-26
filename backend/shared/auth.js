@@ -3,6 +3,8 @@
 //   router.post('/events', requireAuth, requireRole('Organiser'), controller.create)
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('./secrets');
+const { writeAudit } = require('./audit');
+const { clientIp } = require('./http');
 
 // 401 if the token is missing, forged or expired. Otherwise sets req.user.
 async function requireAuth(req, res, next) {
@@ -34,8 +36,17 @@ async function requireAuth(req, res, next) {
 // 403 if the logged-in user's role is not one of the allowed roles.
 // The role comes from the token, never from the request body.
 function requireRole(...roles) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     if (!req.user || !roles.includes(req.user.role)) {
+      // Recorded so repeated attempts to reach admin/organiser routes show up in monitoring
+      await writeAudit({
+        action: 'ACCESS_DENIED_ROLE',
+        actorId: req.user ? req.user.id : null,
+        targetType: 'route',
+        targetId: `${req.method} ${req.baseUrl}${req.path}`,
+        ip: clientIp(req),
+        details: { role: req.user ? req.user.role : null }
+      });
       return res.status(403).json({
         error: { code: 'FORBIDDEN', message: 'You do not have permission to do this.' }
       });
