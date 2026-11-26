@@ -6,6 +6,9 @@ require('dotenv').config({ quiet: true });
 
 const express = require('express');
 const cors = require('cors');
+const { requireJson, parseLambdaBody } = require('./shared/http');
+const authRoutes = require('./routes/auth');
+const userRoutes = require('./routes/users');
 
 const app = express();
 
@@ -22,7 +25,10 @@ const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:8080')
 
 app.use(cors({ origin: allowedOrigins }));
 
-app.use(express.json());
+// Bodies must be JSON (415 otherwise), max 10 KB
+app.use(requireJson);
+app.use(express.json({ limit: '10kb' }));
+app.use(parseLambdaBody);   // needed on Lambda only, see shared/http.js
 
 // Health check: proves the deployment works without touching the database.
 // AWS sets AWS_LAMBDA_FUNCTION_NAME inside every Lambda, so runtime is "lambda" in the cloud and "pc" locally.
@@ -34,6 +40,10 @@ app.get('/api/health', (req, res) => {
     runtime: process.env.AWS_LAMBDA_FUNCTION_NAME ? 'lambda' : 'pc'
   });
 });
+
+// S1 routes
+app.use('/api/auth', authRoutes);     // register, login, logout
+app.use('/api/users', userRoutes);    // my profile
 
 // Route not found
 app.use((req, res) => {
