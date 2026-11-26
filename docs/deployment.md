@@ -183,6 +183,60 @@ Browser tests:
 
 Cancel and Delete in the browser ask for confirmation (a pop-up), so they were tested through the API (C19 to C25).
 
+## Step 8: logging and monitoring (26 Nov 2026)
+
+**Logging.** Every Lambda writes JSON lines to CloudWatch Logs (`/aws/lambda/<function>`):
+- one request line per request: `{"type":"request","method":"GET","path":"/api/admin/users","status":403,"ms":4,"userId":"..."}`
+- one audit line per security event (`LOGIN_FAILED`, `LOGIN_BLOCKED`, `ACCESS_DENIED_ROLE`, `EVENT_ACCESS_DENIED`,
+  `ORGANISER_APPROVED`, `USER_UPDATED_BY_ADMIN`, `EVENT_DELETED`, ...), also stored in the `eventhub-audit-logs` table.
+- Never logged: passwords, tokens, request bodies, query strings, headers (checked in A16).
+
+**Monitoring** (`bash infra/monitoring.sh`): metric filters in namespace `EventHub` and one alarm.
+
+| Metric | Log lines counted | What it can reveal |
+|---|---|---|
+| `FailedLogins` | `LOGIN_FAILED` | password guessing on one or many accounts |
+| `BlockedLogins` | `LOGIN_BLOCKED` | the rate limit stopping an attacker |
+| `AccessDenied` | `ACCESS_DENIED` (role or ownership) | someone probing admin/organiser routes or other users' events |
+| `ServerErrors` | `"status":5xx` | the application failing |
+
+Alarm `eventhub-failed-logins-high`: 5 or more `FailedLogins` within 5 minutes.
+
+**Test (controlled attack on our own app):** 6 wrong passwords on one new account, then the correct password;
+a Student calling `/api/admin/users`, `/api/admin/audit-logs` and `/api/events/mine`.
+Answers: `401 401 401 401 401 429`, correct password also refused (blocked), Student `403 403 403`.
+
+Output of `bash infra/monitoring-report.sh` straight after the test:
+
+```
+== Metrics, last hour (namespace EventHub)
+  FailedLogins   5.0
+  BlockedLogins  2.0
+  AccessDenied   3.0
+  ServerErrors   0
+== Alarm
+eventhub-failed-logins-high	ALARM	Threshold Crossed: 1 datapoint(s) breaching the threshold.
+== Log query: failed logins in the last hour, per account and IP (no passwords are logged)
+      5 victim29048@bue.edu.eg from 127.0.0.1
+      5 rl.test8288@bue.edu.eg from 127.0.0.1
+      5 adam.test8137@bue.edu.eg from 127.0.0.1
+      3 nobody.probe@bue.edu.eg from 127.0.0.1
+      ...
+```
+
+Alarm history: `INSUFFICIENT_DATA -> OK` when created, then `OK -> ALARM` about 2 minutes after the attack
+(Floci evaluates alarms on a timer, like AWS).
+
+**How to read it:** several accounts with exactly 5 failures from the same IP is the pattern of a
+password-guessing script that the rate limit stopped (5 failures, then blocked). `AccessDenied` going up with
+the same `userId` in the request lines means one user is trying pages their role does not allow.
+`ServerErrors` at 0 means no request crashed.
+
+Problem found and fixed: inside an Express router `req.path` only has the part after the router prefix
+(`/audit-logs` instead of `/api/admin/audit-logs`), so the request log now uses `req.originalUrl` without the query string.
+
+Limitation: the alarm has no notification target (on real AWS it would send an SNS email to the admins).
+
 Notes:
 - The first call is slow because Floci downloads the Node.js Lambda runtime once (cold start).
 - `{"message":"Not Found"}` comes from API Gateway (route not allowed, Lambda never ran).
