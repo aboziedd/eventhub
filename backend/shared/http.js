@@ -34,9 +34,28 @@ function parseLambdaBody(req, res, next) {
   }
 }
 
+// Logs one line per request when the answer is sent, with the status code, as JSON:
+//   {"type":"request","method":"POST","path":"/api/auth/login","status":401,"ms":12,"userId":null}
+// CloudWatch metric filters count these lines (e.g. how many 403 or 500 answers).
+// Only the path is logged: no body, no query string, no headers, so no passwords or tokens.
+function requestLogger(req, res, next) {
+  const start = Date.now();
+  res.on('finish', () => {
+    console.log(JSON.stringify({
+      type: 'request',
+      method: req.method,
+      path: req.originalUrl.split('?')[0],   // full path, without the query string
+      status: res.statusCode,
+      ms: Date.now() - start,
+      userId: req.user ? req.user.id : null
+    }));
+  });
+  next();
+}
+
 // The caller's IP address. On Lambda it comes from API Gateway (set in lambda.js), on the PC from Express.
 function clientIp(req) {
   return req.sourceIp || req.ip || 'unknown';
 }
 
-module.exports = { requireJson, parseLambdaBody, clientIp };
+module.exports = { requireJson, parseLambdaBody, requestLogger, clientIp };
