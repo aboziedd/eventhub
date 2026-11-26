@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://*.execute-api.localhost.floci.io:4566">
+    <title>Event - EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container narrow">
+    <section class="panel">
+        <h2 id="form-title">New event</h2>
+        <form id="event-form" novalidate>
+            <label for="title">Title</label>
+            <input id="title" type="text" minlength="3" maxlength="100" required>
+
+            <label for="description">Description</label>
+            <textarea id="description" minlength="10" maxlength="2000" rows="5" required></textarea>
+
+            <label for="category">Category</label>
+            <select id="category" required>
+                <option value="workshop">Workshop</option>
+                <option value="talk">Talk</option>
+                <option value="competition">Competition</option>
+                <option value="sport">Sport</option>
+                <option value="trip">Trip</option>
+                <option value="social">Social</option>
+            </select>
+
+            <label for="venue">Venue</label>
+            <input id="venue" type="text" minlength="2" maxlength="100" required>
+
+            <label for="starts">Starts</label>
+            <input id="starts" type="datetime-local" required>
+
+            <label for="ends">Ends</label>
+            <input id="ends" type="datetime-local" required>
+
+            <label for="capacity">Capacity (seats)</label>
+            <input id="capacity" type="number" min="1" max="1000" step="1" required>
+
+            <button type="submit">Save</button>
+        </form>
+        <p id="form-message" class="message" aria-live="polite"></p>
+        <p><a href="my-events.html">Back to my events</a></p>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/event-form.js" defer></script>
+</body>
+</html>

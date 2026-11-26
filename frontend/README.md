@@ -16,6 +16,8 @@ Open it at: **http://localhost:4566/eventhub-web/index.html**
 | `register.html` + `js/register.js` | Sign up | Adam |
 | `login.html` + `js/login.js` | Log in, keeps the token in `sessionStorage` | Adam |
 | `profile.html` + `js/profile.js` | My profile, change name/password, request organiser role | Adam |
+| `my-events.html` + `js/my-events.js` | Organiser: my events with Publish / Unpublish / Cancel / Delete | Adam |
+| `event-form.html` + `js/event-form.js` | Organiser: create or edit an event | Adam |
 | `admin.html` + `js/admin.js` | Admin: approve/reject organiser requests, manage users, audit log | Adam |
 | `index.html` + `js/index.js` | Home page; the event list (`#events-list`) is added by S2b | Adam / Mohamed |
 
