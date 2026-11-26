@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Only our own scripts/styles may run, and the page may only call our API (blocks injected scripts) -->
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://*.execute-api.localhost.floci.io:4566">
+    <title>EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container">
+    <section class="panel">
+        <h2>Upcoming events</h2>
+        <p id="welcome"></p>
+        <!-- The event list (S2b, Mohamed) is added here -->
+        <div id="events-list"></div>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/index.js" defer></script>
+</body>
+</html>
