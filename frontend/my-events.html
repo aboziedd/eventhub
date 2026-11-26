@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' http://*.execute-api.localhost.floci.io:4566">
+    <title>My events - EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container">
+    <section class="panel">
+        <div class="panel-title">
+            <h2>My events</h2>
+            <a class="button-link" href="event-form.html">+ New event</a>
+        </div>
+        <p class="hint">New events start as drafts. Students only see published events.</p>
+        <p id="page-message" class="message" aria-live="polite"></p>
+        <table>
+            <thead>
+            <tr><th>Title</th><th>Starts</th><th>Venue</th><th>Seats</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="events"></tbody>
+        </table>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/my-events.js" defer></script>
+</body>
+</html>

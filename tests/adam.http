@@ -147,3 +147,71 @@ Authorization: Bearer {{admin.response.body.token}}
 ### B20 Audit log with a bad date -> 400
 GET {{baseUrl}}/api/admin/audit-logs?from=yesterday
 Authorization: Bearer {{admin.response.body.token}}
+
+# ---------------------------------------------------------------
+# S2a Event management (log in as an Organiser with A7 first; an Admin may also manage any event)
+
+### C1 Create an event (always starts as draft) -> 201
+# @name newEvent
+POST {{baseUrl}}/api/events
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "title": "Intro to Cloud Workshop", "description": "Hands-on session on AWS basics for beginners.",
+  "categoryId": "workshop", "venue": "Building H, Lab 104",
+  "startsAt": "2026-12-20T14:00:00Z", "endsAt": "2026-12-20T16:00:00Z", "capacity": 30 }
+
+### C4 End before start -> 400
+POST {{baseUrl}}/api/events
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "title": "Bad dates", "description": "End time is before start time.", "categoryId": "talk", "venue": "Hall A",
+  "startsAt": "2026-12-20T14:00:00Z", "endsAt": "2026-12-20T13:00:00Z", "capacity": 10 }
+
+### C7 Unknown category -> 400
+POST {{baseUrl}}/api/events
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "title": "Party", "description": "Category does not exist.", "categoryId": "party", "venue": "Hall A",
+  "startsAt": "2026-12-20T14:00:00Z", "endsAt": "2026-12-20T16:00:00Z", "capacity": 10 }
+
+### C9 My events -> 200 (drafts included)
+GET {{baseUrl}}/api/events/mine
+Authorization: Bearer {{login.response.body.token}}
+
+### C13 Edit my event -> 200
+PUT {{baseUrl}}/api/events/{{newEvent.response.body.id}}
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "title": "Intro to Cloud Workshop (updated)", "description": "Hands-on session on AWS basics for beginners.",
+  "categoryId": "workshop", "venue": "Building H, Lab 104",
+  "startsAt": "2026-12-20T14:00:00Z", "endsAt": "2026-12-20T16:00:00Z", "capacity": 40 }
+
+### C15 Publish -> 200 (publishing again -> 409 INVALID_STATUS_CHANGE)
+PATCH {{baseUrl}}/api/events/{{newEvent.response.body.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "status": "published" }
+
+### C11 Another organiser edits this event -> 403 (log in as a different organiser and use their token)
+PUT {{baseUrl}}/api/events/{{newEvent.response.body.id}}
+Content-Type: application/json
+Authorization: Bearer OTHER-ORGANISER-TOKEN
+
+{ "title": "Hacked", "description": "Trying to edit someone else's event.", "categoryId": "workshop", "venue": "X Y",
+  "startsAt": "2026-12-20T14:00:00Z", "endsAt": "2026-12-20T16:00:00Z", "capacity": 40 }
+
+### C20 Cancel -> 200 (cancelled is final: edit -> 409, publish -> 409)
+PATCH {{baseUrl}}/api/events/{{newEvent.response.body.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.token}}
+
+{ "status": "cancelled" }
+
+### C24 Delete (only works when nobody is registered) -> 204, with registrations -> 409
+DELETE {{baseUrl}}/api/events/{{newEvent.response.body.id}}
+Authorization: Bearer {{login.response.body.token}}

@@ -132,6 +132,57 @@ Known limitation: the role is inside the login token, so a role change or suspen
 current token expires (max 1 hour) or the user logs in again. Suspended users are refused at login straight away.
 Improvement: check the user's status in the database on every request (costs one extra read per request).
 
+## Step 7: S2a event management, organiser side (26 Nov 2026)
+
+New Lambda `eventhub-events-manage` (role `eventhub-events-manage-role`) with routes
+`GET /api/events/mine`, `POST /api/events`, `PUT /api/events/{id}`, `PATCH /api/events/{id}/status`, `DELETE /api/events/{id}`.
+Test users were made through the real flow (sign up, organiser request, admin approval).
+
+| Test | Scenario | Expected | Actual | Result |
+|---|---|---|---|---|
+| C1 | Organiser creates an event | 201, status draft, registeredCount 0 | 201 | Pass |
+| C2 | Student creates an event (unauthorized role) | 403 | 403 | Pass |
+| C3 | No token | 401 | 401 | Pass |
+| C4 | End before start | 400 | 400 | Pass |
+| C5 | Start in the past | 400 | 400 | Pass |
+| C6 | Capacity 0 | 400 | 400 | Pass |
+| C7 | Unknown category | 400 | 400 | Pass |
+| C8 | Capacity sent as text (wrong type) | 400 | 400 | Pass |
+| C9 | Owner lists my events | 1 event, draft | 1, draft | Pass |
+| C10 | Other organiser lists my events | 0 events | 0 | Pass |
+| C11 | Other organiser edits the event (ownership) | 403 | 403 | Pass |
+| C12 | Other organiser deletes the event (ownership) | 403 | 403 | Pass |
+| C13 | Owner edits title and capacity | 200 | 200 | Pass |
+| C14 | Status `live` | 400 | 400 | Pass |
+| C15 | Publish | 200 published | 200 | Pass |
+| C16 | Publish again | 409 `INVALID_STATUS_CHANGE` | 409 | Pass |
+| C17 | Capacity 3 with 5 registered* | 409 `CAPACITY_TOO_LOW` | 409 | Pass |
+| C18 | Back to draft with registrations* | 409 `HAS_REGISTRATIONS` | 409 | Pass |
+| C19 | Delete with registrations* | 409 `HAS_REGISTRATIONS` | 409 | Pass |
+| C20 | Cancel | 200 cancelled | 200 | Pass |
+| C21 | Edit a cancelled event | 409 `EVENT_CANCELLED` | 409 | Pass |
+| C22 | Publish a cancelled event | 409 | 409 | Pass |
+| C23 | Admin edits another organiser's event | 200, audit `adminOverride: true` | 200, true | Pass |
+| C24 | Owner deletes a draft with no registrations | 204 | 204 | Pass |
+| C25 | Delete it again | 404 | 404 | Pass |
+| C26 | Student calls my events | 403 | 403 | Pass |
+| C27 | Admin override is in the audit log | entry with `adminOverride` | found | Pass |
+| C28 | Blocked ownership attempts are in the audit log | `EVENT_ACCESS_DENIED` entries | 2 entries | Pass |
+
+\* Registrations are not built yet (S3, Mohamed), so 5 registrations were simulated by setting
+`registeredCount = 5` on the event directly with the AWS CLI. To be re-tested with real registrations.
+
+Browser tests:
+
+| Test | Scenario | Result |
+|---|---|---|
+| W12 | Approved organiser logs in again: menu shows "My events" and role Organiser | Pass |
+| W13 | Create an event with the form: back on My events, draft, 0 / 25 | Pass |
+| W14 | Publish from My events: message shown, buttons change to Unpublish/Cancel | Pass |
+| W15 | Edit: form is filled in; end before start shows the error; capacity 30 saved | Pass |
+
+Cancel and Delete in the browser ask for confirmation (a pop-up), so they were tested through the API (C19 to C25).
+
 Notes:
 - The first call is slow because Floci downloads the Node.js Lambda runtime once (cold start).
 - `{"message":"Not Found"}` comes from API Gateway (route not allowed, Lambda never ran).

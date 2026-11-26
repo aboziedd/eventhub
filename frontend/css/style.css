@@ -177,6 +177,31 @@ td select {
     margin-top: 0;
 }
 
+.panel-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.button-link,
+.small-link {
+    display: inline-block;
+    background: #203864;
+    color: white;
+    text-decoration: none;
+    border-radius: 6px;
+}
+
+.button-link {
+    padding: 0.6rem 1rem;
+}
+
+.small-link {
+    padding: 0.35rem 0.75rem;
+    margin-right: 0.5rem;
+}
+
 /* Profile details */
 dl {
     display: grid;

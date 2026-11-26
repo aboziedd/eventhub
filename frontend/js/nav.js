@@ -26,6 +26,9 @@ function buildNav() {
 
   if (user) {
     nav.append(navLink('profile.html', 'My profile'));
+    if (user.role === 'Organiser' || user.role === 'Admin') {
+      nav.append(navLink('my-events.html', 'My events'));
+    }
     if (user.role === 'Admin') {
       nav.append(navLink('admin.html', 'Admin'));
     }

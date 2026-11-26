@@ -47,11 +47,22 @@ for ROUTE in "GET /api/health" \
     --target integrations/$IDENTITY > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
 done
 
+# S2a Event Management, organiser side (Adam) -> eventhub-events-manage
+# ("GET /api/events/mine" wins over Mohamed's "GET /api/events/{id}" because a fixed path is more specific)
+EVENTS_MANAGE=$(connect eventhub-events-manage)
+for ROUTE in "GET /api/events/mine" "POST /api/events" \
+             "PUT /api/events/{id}" "PATCH /api/events/{id}/status" "DELETE /api/events/{id}" \
+             "OPTIONS /api/events/mine" "OPTIONS /api/events" \
+             "OPTIONS /api/events/{id}" "OPTIONS /api/events/{id}/status"; do
+  aws apigatewayv2 create-route --api-id $API_ID --route-key "$ROUTE" \
+    --target integrations/$EVENTS_MANAGE > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
+done
+
 echo "3/4 Publish on stage \$default with auto-deploy"
 aws apigatewayv2 create-stage --api-id $API_ID --stage-name '$default' --auto-deploy > /dev/null 2>&1
 
-echo "4/4 Allow only this API to call the Lambda (resource policy)"
-for FN in eventhub-identity; do
+echo "4/4 Allow only this API to call each Lambda (resource policy)"
+for FN in eventhub-identity eventhub-events-manage; do
   aws lambda add-permission --function-name $FN --statement-id apigw-invoke \
     --action lambda:InvokeFunction --principal apigateway.amazonaws.com \
     --source-arn "arn:aws:execute-api:us-east-1:000000000000:$API_ID/*" > /dev/null 2>&1
