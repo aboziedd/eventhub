@@ -9,6 +9,8 @@ const cors = require('cors');
 const { requireJson, parseLambdaBody } = require('./shared/http');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
+const organiserRequestRoutes = require('./routes/organiserRequests');
+const adminRoutes = require('./routes/admin');
 
 const app = express();
 
@@ -44,6 +46,8 @@ app.get('/api/health', (req, res) => {
 // S1 routes
 app.use('/api/auth', authRoutes);     // register, login, logout
 app.use('/api/users', userRoutes);    // my profile
+app.use('/api/organiser-requests', organiserRequestRoutes);   // ask to become an Organiser
+app.use('/api/admin', adminRoutes);   // Admin only: users, organiser requests, audit log
 
 // Route not found
 app.use((req, res) => {
