@@ -1,0 +1,383 @@
+# Mohamed's tests: S3 Registration & Ticketing + S2b Event Catalogue.
+# VS Code REST Client: click "Send Request" above each test, top to bottom.
+# baseUrl = your API_URL (run: source infra/api-vars.sh). Local servers: catalogue 3002, registrations 3003.
+@baseUrl = http://70a71e8aab.execute-api.localhost.floci.io:4566
+
+@studentEmail = mohamed.student@bue.edu.eg
+@student2Email = second.student@bue.edu.eg
+@organiserEmail = adam.demo@bue.edu.eg
+@password = Passw0rd!
+
+# ---------------------------------------------------------------------------
+# Setup: three accounts and one published event.
+# The organiser account must already have the Organiser role (Admin approves it in A-tests).
+# ---------------------------------------------------------------------------
+
+### S1 Register student one -> 201 (409 if you have run this file before: fine, carry on)
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{ "name": "Mohamed Student", "email": "{{studentEmail}}", "password": "{{password}}" }
+
+### S2 Register student two -> 201 (or 409)
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{ "name": "Second Student", "email": "{{student2Email}}", "password": "{{password}}" }
+
+### S3 Log in as student one -> 200 with a token
+# @name studentLogin
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{studentEmail}}", "password": "{{password}}" }
+
+###
+@studentToken = {{studentLogin.response.body.token}}
+
+### S4 Log in as student two -> 200
+# @name student2Login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{student2Email}}", "password": "{{password}}" }
+
+###
+@student2Token = {{student2Login.response.body.token}}
+
+### S5 Log in as the organiser -> 200
+# @name organiserLogin
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "{{organiserEmail}}", "password": "{{password}}" }
+
+###
+@organiserToken = {{organiserLogin.response.body.token}}
+
+### S6 Organiser creates an event with ONE seat (so "full" is easy to prove) -> 201, status draft
+# @name tinyEvent
+POST {{baseUrl}}/api/events
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{
+  "title": "One Seat Workshop",
+  "description": "A tiny event used to prove the capacity check.",
+  "categoryId": "workshop",
+  "venue": "Lab B2",
+  "startsAt": "2027-03-01T10:00:00.000Z",
+  "endsAt": "2027-03-01T12:00:00.000Z",
+  "capacity": 1
+}
+
+###
+@tinyId = {{tinyEvent.response.body.id}}
+
+### S7 Publish it -> 200, status published
+PATCH {{baseUrl}}/api/events/{{tinyId}}/status
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "status": "published" }
+
+### S8 A second, roomier event -> 201
+# @name bigEvent
+POST {{baseUrl}}/api/events
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{
+  "title": "Cloud Security Evening",
+  "description": "Talks on IAM, least privilege and incident response.",
+  "categoryId": "talk",
+  "venue": "Main Hall",
+  "startsAt": "2027-03-10T17:00:00.000Z",
+  "endsAt": "2027-03-10T20:00:00.000Z",
+  "capacity": 50
+}
+
+###
+@bigId = {{bigEvent.response.body.id}}
+
+### S9 Publish it -> 200
+PATCH {{baseUrl}}/api/events/{{bigId}}/status
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "status": "published" }
+
+### S10 A DRAFT event, never published -> 201 (used by M9 to prove drafts are hidden)
+# @name draftEvent
+POST {{baseUrl}}/api/events
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{
+  "title": "Secret Planning Session",
+  "description": "Should never appear in the public catalogue.",
+  "categoryId": "workshop",
+  "venue": "Room 1",
+  "startsAt": "2027-04-01T09:00:00.000Z",
+  "endsAt": "2027-04-01T11:00:00.000Z",
+  "capacity": 10
+}
+
+###
+@draftId = {{draftEvent.response.body.id}}
+
+
+# ===========================================================================
+# S2b EVENT CATALOGUE - browsing and searching (public, no token)
+# ===========================================================================
+
+### M1 Browse all published events, no login -> 200, a JSON array
+GET {{baseUrl}}/api/events
+
+### M2 List the seeded categories -> 200
+GET {{baseUrl}}/api/categories
+
+### M3 Keyword search -> 200, only events matching "security"
+GET {{baseUrl}}/api/events?q=security
+
+### M4 Filter by category -> 200
+GET {{baseUrl}}/api/events?category=talk
+
+### M5 Filter by date -> 200
+GET {{baseUrl}}/api/events?date=2027-03-10
+
+### M6 Sort by seats left -> 200
+GET {{baseUrl}}/api/events?sort=seats
+
+### M7 Event detail shows seatsLeft -> 200
+GET {{baseUrl}}/api/events/{{bigId}}
+
+### M8 Unknown event id -> 404 EVENT_NOT_FOUND
+GET {{baseUrl}}/api/events/does-not-exist-123
+
+### === SECURITY TEST 1 ===
+### M9 A DRAFT event is invisible to the public -> 404 EVENT_NOT_FOUND (not 403)
+#   Proves the catalogue cannot be used to discover unpublished events:
+#   the answer is identical to M8, so nothing leaks about whether the id exists.
+GET {{baseUrl}}/api/events/{{draftId}}
+
+### === SECURITY TEST 2 ===
+### M10 Invalid search input: sort value that is not on the allow-list -> 400 VALIDATION_ERROR
+GET {{baseUrl}}/api/events?sort=title;DROP%20TABLE
+
+### M11 Invalid search input: category with illegal characters -> 400 VALIDATION_ERROR
+GET {{baseUrl}}/api/events?category=../../etc/passwd
+
+### M12 Invalid search input: malformed date -> 400 VALIDATION_ERROR
+GET {{baseUrl}}/api/events?date=10-03-2027
+
+### M13 Invalid search input: limit out of range -> 400 VALIDATION_ERROR
+GET {{baseUrl}}/api/events?limit=9999
+
+
+# ===========================================================================
+# S3 REGISTRATION & TICKETING
+# ===========================================================================
+
+### M14 No token -> 401 UNAUTHENTICATED
+POST {{baseUrl}}/api/events/{{bigId}}/registrations
+
+### M15 Forged token -> 401 UNAUTHENTICATED
+POST {{baseUrl}}/api/events/{{bigId}}/registrations
+Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJoYWNrZXIiLCJyb2xlIjoiQWRtaW4ifQ.not-a-real-signature
+
+### === SECURITY TEST 3 ===
+### M16 An ORGANISER tries to register as if a student -> 403 FORBIDDEN
+#   Role comes from the signed token, never from the request.
+POST {{baseUrl}}/api/events/{{bigId}}/registrations
+Authorization: Bearer {{organiserToken}}
+
+### M17 Student registers -> 201 with a ticketCode like ABCDE-12345
+# @name ticket1
+POST {{baseUrl}}/api/events/{{bigId}}/registrations
+Authorization: Bearer {{studentToken}}
+
+###
+@ticket1Id = {{ticket1.response.body.id}}
+@ticket1Code = {{ticket1.response.body.ticketCode}}
+
+### === SECURITY TEST 4 ===
+### M18 The SAME student registers again -> 409 ALREADY_REGISTERED
+#   Enforced by the DynamoDB condition inside the transaction, not by a read-then-write
+#   check in Node, so two requests at the same instant cannot both succeed.
+POST {{baseUrl}}/api/events/{{bigId}}/registrations
+Authorization: Bearer {{studentToken}}
+
+### M19 Seat counter went up by exactly one -> registeredCount 1
+GET {{baseUrl}}/api/events/{{bigId}}
+
+### M20 Student one takes the only seat on the tiny event -> 201
+# @name tinyTicket
+POST {{baseUrl}}/api/events/{{tinyId}}/registrations
+Authorization: Bearer {{studentToken}}
+
+###
+@tinyTicketId = {{tinyTicket.response.body.id}}
+
+### === SECURITY TEST 5 ===
+### M21 Student two tries the same one-seat event -> 409 EVENT_FULL
+#   The capacity check is a ConditionExpression inside the same transaction as the
+#   ticket write, so the event can never be overbooked.
+POST {{baseUrl}}/api/events/{{tinyId}}/registrations
+Authorization: Bearer {{student2Token}}
+
+### M22 Student one's tickets -> 200, both tickets listed
+GET {{baseUrl}}/api/registrations/me
+Authorization: Bearer {{studentToken}}
+
+### M23 Student two's tickets -> 200, EMPTY (they hold no tickets)
+GET {{baseUrl}}/api/registrations/me
+Authorization: Bearer {{student2Token}}
+
+### === SECURITY TEST 6 ===
+### M24 Student two tries to cancel student ONE's ticket -> 404 REGISTRATION_NOT_FOUND
+#   404 rather than 403 on purpose (docs/api-contract.md): a 403 would confirm that
+#   someone else's ticket with that id exists. Ownership is taken from the token.
+DELETE {{baseUrl}}/api/registrations/{{ticket1Id}}
+Authorization: Bearer {{student2Token}}
+
+### M25 The ticket is still there and still active -> 200, status "registered"
+GET {{baseUrl}}/api/registrations/me
+Authorization: Bearer {{studentToken}}
+
+
+# ===========================================================================
+# CHECK-IN
+# ===========================================================================
+
+### === SECURITY TEST 7 ===
+### M26 A STUDENT tries to use the check-in desk -> 403 FORBIDDEN
+POST {{baseUrl}}/api/checkin
+Content-Type: application/json
+Authorization: Bearer {{studentToken}}
+
+{ "ticketCode": "{{ticket1Code}}" }
+
+### === SECURITY TEST 8 ===
+### M27 Invalid ticket code format -> 400 VALIDATION_ERROR
+POST {{baseUrl}}/api/checkin
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "ticketCode": "not-a-code" }
+
+### M28 Well-formed but unknown ticket code -> 404 TICKET_NOT_FOUND
+POST {{baseUrl}}/api/checkin
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "ticketCode": "ZZZZZ-99999" }
+
+### M29 Organiser checks the real ticket in -> 200 with checkedInAt
+POST {{baseUrl}}/api/checkin
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "ticketCode": "{{ticket1Code}}" }
+
+### === SECURITY TEST 9 ===
+### M30 The SAME ticket again -> 409 ALREADY_CHECKED_IN
+#   A ticket works exactly once, so one code cannot be passed around at the door.
+POST {{baseUrl}}/api/checkin
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "ticketCode": "{{ticket1Code}}" }
+
+### M31 Organiser sees the attendee list of their own event -> 200
+GET {{baseUrl}}/api/events/{{bigId}}/registrations
+Authorization: Bearer {{organiserToken}}
+
+### === SECURITY TEST 10 ===
+### M32 A student tries to read the attendee list -> 403 FORBIDDEN
+#   Otherwise anyone could harvest who is attending which event.
+GET {{baseUrl}}/api/events/{{bigId}}/registrations
+Authorization: Bearer {{studentToken}}
+
+
+# ===========================================================================
+# CANCELLING AND RE-REGISTERING
+# ===========================================================================
+
+### M33 Student one cancels their tiny-event ticket -> 204 No Content (empty body)
+DELETE {{baseUrl}}/api/registrations/{{tinyTicketId}}
+Authorization: Bearer {{studentToken}}
+
+### M34 The seat went back to the pool -> seatsLeft 1, registeredCount 0
+GET {{baseUrl}}/api/events/{{tinyId}}
+
+### M35 Student two can now take the freed seat -> 201
+POST {{baseUrl}}/api/events/{{tinyId}}/registrations
+Authorization: Bearer {{student2Token}}
+
+### M36 Student one re-registers after cancelling -> 409 EVENT_FULL
+#   Not ALREADY_REGISTERED: the cancelled row may be replaced, but the seat has gone.
+POST {{baseUrl}}/api/events/{{tinyId}}/registrations
+Authorization: Bearer {{studentToken}}
+
+
+# ===========================================================================
+# S2b POSTERS (S3 object storage)
+# ===========================================================================
+
+### M37 This event has no poster yet -> 404 POSTER_NOT_FOUND
+GET {{baseUrl}}/api/events/{{bigId}}/poster
+
+### === SECURITY TEST 11 ===
+### M38 Upload something that is NOT an image (base64 of "<script>alert(1)</script>")
+#   -> 400 VALIDATION_ERROR "Only PNG and JPEG images are accepted."
+#   The real type is read from the file's first bytes, so a .png name does not help.
+POST {{baseUrl}}/api/events/{{bigId}}/poster
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "dataBase64": "PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==" }
+
+### M39 Upload a real (tiny) PNG -> 201 with posterKey
+POST {{baseUrl}}/api/events/{{bigId}}/poster
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }
+
+### === SECURITY TEST 12 ===
+### M40 A STUDENT tries to replace the poster -> 403 FORBIDDEN
+POST {{baseUrl}}/api/events/{{bigId}}/poster
+Content-Type: application/json
+Authorization: Bearer {{studentToken}}
+
+{ "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" }
+
+### M41 Poster link -> 200 with a URL that expires in 300 seconds
+#   The bucket blocks all public access, so this signed link is the only way in.
+GET {{baseUrl}}/api/events/{{bigId}}/poster
+
+
+# ===========================================================================
+# CONTRACT CONFORMANCE
+# ===========================================================================
+
+### M42 Wrong Content-Type on a POST with a body -> 415 UNSUPPORTED_MEDIA_TYPE
+POST {{baseUrl}}/api/checkin
+Content-Type: text/plain
+Authorization: Bearer {{organiserToken}}
+
+ticketCode=ABCDE-12345
+
+### M43 Body that is not valid JSON -> 400 VALIDATION_ERROR
+POST {{baseUrl}}/api/checkin
+Content-Type: application/json
+Authorization: Bearer {{organiserToken}}
+
+{ not json
+
+### M44 Route that is not declared in API Gateway -> {"message":"Not Found"} (no "error" key)
+GET {{baseUrl}}/api/not-a-real-route
+
+### M45 Shared health check -> 200 (this route belongs to eventhub-identity)
+GET {{baseUrl}}/api/health

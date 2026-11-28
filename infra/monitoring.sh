@@ -19,7 +19,7 @@ aws logs put-metric-filter --log-group-name /aws/lambda/eventhub-identity \
   --metric-transformations metricName=BlockedLogins,metricNamespace=EventHub,metricValue=1
 
 # Access denied (wrong role or not the owner) and server errors can happen in every Lambda
-for FN in eventhub-identity eventhub-events-manage; do
+for FN in eventhub-identity eventhub-events-manage eventhub-events-catalogue eventhub-registrations eventhub-email-sender; do
   aws logs put-metric-filter --log-group-name /aws/lambda/$FN \
     --filter-name eventhub-access-denied --filter-pattern '"ACCESS_DENIED"' \
     --metric-transformations metricName=AccessDenied,metricNamespace=EventHub,metricValue=1

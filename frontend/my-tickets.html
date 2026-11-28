@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: http://localhost:4566; connect-src 'self' http://*.execute-api.localhost.floci.io:4566 http://localhost:4566">
+    <title>My tickets - EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container">
+    <section class="panel">
+        <h2>My tickets</h2>
+        <p class="hint">Show your ticket code at the door to be checked in.</p>
+        <p id="page-message" class="message" aria-live="polite"></p>
+        <table>
+            <thead>
+            <tr><th>Event</th><th>Starts</th><th>Venue</th><th>Ticket code</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody id="tickets"></tbody>
+        </table>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/my-tickets.js" defer></script>
+</body>
+</html>

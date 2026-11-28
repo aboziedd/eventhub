@@ -58,11 +58,34 @@ for ROUTE in "GET /api/events/mine" "POST /api/events" \
     --target integrations/$EVENTS_MANAGE > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
 done
 
+# S2b Event Catalogue, public side (Mohamed) -> eventhub-events-catalogue
+# "GET /api/events" (browse) and Adam's "POST /api/events" (create) are different methods
+# on the same path, so they can point at different Lambdas.
+EVENTS_CATALOGUE=$(connect eventhub-events-catalogue)
+for ROUTE in "GET /api/events" "GET /api/events/{id}" \
+             "GET /api/categories" \
+             "GET /api/events/{id}/poster" "POST /api/events/{id}/poster" \
+             "OPTIONS /api/categories" "OPTIONS /api/events/{id}/poster"; do
+  aws apigatewayv2 create-route --api-id $API_ID --route-key "$ROUTE" \
+    --target integrations/$EVENTS_CATALOGUE > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
+done
+
+# S3 Registration & Ticketing (Mohamed) -> eventhub-registrations
+REGISTRATIONS=$(connect eventhub-registrations)
+for ROUTE in "POST /api/events/{id}/registrations" "GET /api/events/{id}/registrations" \
+             "GET /api/registrations/me" "DELETE /api/registrations/{id}" \
+             "POST /api/checkin" \
+             "OPTIONS /api/events/{id}/registrations" "OPTIONS /api/registrations/me" \
+             "OPTIONS /api/registrations/{id}" "OPTIONS /api/checkin"; do
+  aws apigatewayv2 create-route --api-id $API_ID --route-key "$ROUTE" \
+    --target integrations/$REGISTRATIONS > /dev/null 2>&1 && echo "  added   $ROUTE" || echo "  exists  $ROUTE"
+done
+
 echo "3/4 Publish on stage \$default with auto-deploy"
 aws apigatewayv2 create-stage --api-id $API_ID --stage-name '$default' --auto-deploy > /dev/null 2>&1
 
 echo "4/4 Allow only this API to call each Lambda (resource policy)"
-for FN in eventhub-identity eventhub-events-manage; do
+for FN in eventhub-identity eventhub-events-manage eventhub-events-catalogue eventhub-registrations; do
   aws lambda add-permission --function-name $FN --statement-id apigw-invoke \
     --action lambda:InvokeFunction --principal apigateway.amazonaws.com \
     --source-arn "arn:aws:execute-api:us-east-1:000000000000:$API_ID/*" > /dev/null 2>&1

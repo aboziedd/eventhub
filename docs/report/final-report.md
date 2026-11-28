@@ -75,7 +75,10 @@ Deployed on **Floci**, a local emulator of AWS (http://localhost:4566), using th
 | Async / external | SQS queue + `email-sender` Lambda → Resend email API | Registration does not wait for the email to be sent |
 | Security / operations | Secrets Manager, IAM, CloudWatch Logs + metrics + alarm | Used by every Lambda |
 
-*[Mohamed: confirm the S2b / S3 / email-sender parts of the diagram once they are deployed.]*
+The S2b, S3 and email-sender parts of the diagram are implemented as drawn. Two details worth noting:
+the `eventhub-posters` bucket is reached only by `eventhub-events-catalogue` (uploads, and the signed links
+that let a browser display a poster), and `eventhub-email-sender` is the one Lambda **not** behind API
+Gateway: SQS invokes it directly (`infra/setup-email-trigger.sh`).
 
 ---
 
@@ -119,11 +122,41 @@ the Student into an Organiser; an admin cannot change or suspend their own accou
 
 ### S2b Event Catalogue – Mohamed (`eventhub-events-catalogue`)
 
-*[Mohamed: table of `GET /api/events`, `GET /api/events/{id}`, `GET /api/categories`, poster upload.]*
+| Method | Endpoint | Validates | Status codes | Roles |
+|---|---|---|---|---|
+| GET | `/api/events?q=&category=&date=&sort=&limit=` | `q` ≤ 100 chars; `category` matches `[A-Za-z0-9_-]{1,64}`; `date` is `YYYY-MM-DD`; `sort` is one of `date`/`title`/`seats`; `limit` is a whole number 1–50 | 200, 400 | Public |
+| GET | `/api/events/{id}` | id matches `[A-Za-z0-9_-]{1,64}`; event must be `published` | 200, 400, 404 | Public |
+| GET | `/api/categories` | – | 200 | Public |
+| POST | `/api/events/{id}/poster` | body `{ dataBase64 }`; real PNG or JPEG (checked from the file's first bytes, not its name); ≤ 2 MB | 201, 400, 401, 403, 404, 415 | Owner, Admin |
+| GET | `/api/events/{id}/poster` | event is published and has a poster | 200, 400, 404 | Public |
+
+Business rules: only `published` events are visible here, and a `draft` answers **404**, exactly as an
+unknown id does, so the catalogue cannot be used to discover unpublished events. Every filter is checked
+against an allow-list and rejected with 400 if it does not match; the query is never "repaired". The
+response is built field by field (`publicView()`), so an internal column added to the table later is
+never exposed by accident. `seatsLeft` is computed as `capacity - registeredCount`. Posters live in a
+bucket that blocks all public access; `GET .../poster` returns a **signed link that expires after
+5 minutes**, which is the only way to see the image.
 
 ### S3 Registration & Ticketing – Mohamed (`eventhub-registrations`, `eventhub-email-sender`)
 
-*[Mohamed: table of register, my tickets, cancel, attendee list, check-in, confirmation email.]*
+| Method | Endpoint | Validates | Status codes | Roles |
+|---|---|---|---|---|
+| POST | `/api/events/{id}/registrations` | event exists and is `published`; a seat is free; this student has no live ticket, all checked **inside one DynamoDB transaction** | 201, 400, 401, 403, 404, 409 (`EVENT_FULL`, `ALREADY_REGISTERED`), 429 | Student |
+| GET | `/api/registrations/me` | valid token; the user id comes from the token | 200, 401, 403 | Student |
+| DELETE | `/api/registrations/{id}` | the ticket must belong to the caller and still be active | 204, 400, 401, 403, 404, 409 | Owner (Student) |
+| GET | `/api/events/{id}/registrations` | the event must belong to the caller (Admins: any) | 200, 400, 401, 403, 404 | Owner (Organiser), Admin |
+| POST | `/api/checkin` | `ticketCode` matches `[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}`; the ticket's event must belong to the caller; a ticket works **once** | 200, 400, 401, 403, 404, 409 (`ALREADY_CHECKED_IN`), 415, 429 | Owner (Organiser), Admin |
+| – | confirmation email | queued on SQS after a successful registration; never blocks the answer | – | – |
+
+Business rules: the student id always comes from `req.user.id`, never from the URL or body. Cancelling
+releases the seat in the same transaction that cancels the ticket, so the counter cannot drift. A cancelled
+ticket may be replaced if a seat is still free, so a student who changes their mind can come back. Asking
+for somebody else's ticket answers **404**, not 403: a 403 would confirm that the ticket exists.
+
+Ticket codes are 10 characters from a 31-letter alphabet (`I`, `L`, `O`, `0` and `1` left out so a code read
+off a phone screen is unambiguous), drawn with `crypto.randomInt`, formatted `ABCDE-12345`. That is about
+8 × 10¹⁴ combinations and the codes are not sequential, so one ticket reveals nothing about any other.
 
 ### Data model
 
@@ -167,17 +200,18 @@ Every check is done in the **backend**. Hiding a link in the website is only for
 | Create event | 401 | 403 | Yes | Yes | events-manage: `requireRole('Organiser','Admin')`; `organiserId` from the token |
 | Edit / publish / cancel / delete event | 401 | 403 | **Own events only** (else 403) | Any event (logged as admin override) | events-manage: `loadOwnedEvent()` in `controllers/events.js` |
 | My events | 401 | 403 | Own | Own | events-manage: query by `organiserId` from the token |
-| Browse / search published events | Yes | Yes | Yes | Yes | *[Mohamed: catalogue]* |
-| Register, my tickets, cancel ticket | 401 | Own only | *[Mohamed]* | *[Mohamed]* | *[Mohamed: registrations]* |
-| Attendee list, check-in | 401 | 403 | Own events | *[Mohamed]* | *[Mohamed: registrations]* |
+| Browse / search published events | Yes | Yes | Yes | Yes | catalogue: no token needed; drafts filtered out inside DynamoDB, so they never leave the database |
+| Register, my tickets, cancel ticket | 401 | Own only | 403 | 403 | registrations: `requireRole('Student')`; the user id comes from the token, and `cancel()` re-checks ownership in the DynamoDB condition |
+| Attendee list, check-in | 401 | 403 | Own events (else 404 / 403) | Any event | registrations: `requireRole('Organiser','Admin')` + `event.organiserId === req.user.id` in `controllers/registrations.js` |
 
 ---
 
 ## 5. External integration
 
-*[Mohamed: fill in when the email Lambda is done.]*
+**Built and deployed** as `backend/email-sender` (Lambda `eventhub-email-sender`), wired to the queue by
+`infra/setup-email-trigger.sh`.
 
-Planned design (already prepared in the infrastructure):
+Design as implemented:
 - **Service:** Resend email API (free tier, HTTPS REST).
 - **Workflow:** when a student registers, the registrations Lambda puts an email job on the SQS queue
   `eventhub-email-queue`; the `eventhub-email-sender` Lambda reads the job and calls Resend to send the
@@ -243,7 +277,7 @@ bash infra/deploy-frontend.sh
 | T7 | Secrets leaked through the repository or the frontend | Cloud configuration | Repository, website | JWT secret generated randomly inside Secrets Manager; `.env` git-ignored; only `.env.example` with empty values committed; diff checked before every commit; nothing secret in `frontend/` | A16, secret check before every commit |
 | T8 | Over-privileged Lambda: a bug or compromise in one function gives access to all data | Cloud configuration | IAM | One role per Lambda with only its own tables, actions, secret and log group (the catalogue can read but not write events; the email sender cannot read any table) | `infra/iam/*.json`, `bash infra/check.sh` |
 | T9 | Sensitive data leaked in logs or error messages (password hashes, tokens, stack traces) | Data | All Lambdas, CloudWatch | `publicUser()` never returns `passwordHash`; the central error handler returns a generic 500 message; request logs contain only method, path, status, time and user id | A16, B13 |
-| T10 | Lost registrations or double decisions when two requests arrive at the same time | API / application | events-manage, identity, registrations | Delete only if `registeredCount = 0`, organiser requests decided only if still `pending`, both checked inside DynamoDB; capacity cannot go below registrations *[Mohamed: atomic seat counter on registration]* | C19, B10 |
+| T10 | Lost registrations or double decisions when two requests arrive at the same time | API / application | events-manage, identity, registrations | Delete only if `registeredCount = 0`, organiser requests decided only if still `pending`, both checked inside DynamoDB; capacity cannot go below registrations; registering writes the ticket and increments `registeredCount` in a single `TransactWriteItems`, with `registeredCount < capacity` as a condition, so the event cannot be overbooked even if two students click Register in the same millisecond | C19, B10 |
 | T11 | Misconfigured CORS lets any website call the API from a user's browser | Cloud configuration | API | `CORS_ORIGINS` allow-list with only our website origin | A15 |
 
 ---
@@ -380,7 +414,39 @@ the API answers 401 with `UNAUTHENTICATED`.*
 *Figure 5 (S9): the event form with an end time before the start time is refused with a clear message
 (the API refuses the same request with 400).*
 
-*[Mohamed: add tests for viewing another student's ticket, full event, duplicate registration, invalid ticket code.]*
+### S2b and S3 (Mohamed)
+
+Written as `tests/mohamed.http` (45 cases, M1–M45) and run against the deployed API on Floci with
+`bash tests/run-mohamed-tests.sh`, which builds its own fixtures and prints this table
+(raw output: `docs/test-results-mohamed.md`). **45 of 45 passed.**
+
+| ID | Category | Scenario | Expected | Actual | Result | Evidence |
+|---|---|---|---|---|---|---|
+| S19 | Information leak | Public `GET /api/events/{id}` for a **draft** event | 404 `EVENT_NOT_FOUND`, byte-identical to an unknown id | 404 `EVENT_NOT_FOUND`, identical to M8 | Pass | M9, M8 |
+| S20 | Invalid input | `?sort=title;DROP TABLE`: a value not on the allow-list | 400 `VALIDATION_ERROR` | 400 `VALIDATION_ERROR` | Pass | M10 |
+| S21 | Invalid input | `?category=../../etc/passwd` | 400 `VALIDATION_ERROR` | 400 `VALIDATION_ERROR` | Pass | M11 |
+| S22 | Invalid input | `?date=10-03-2027` (wrong format), `?limit=9999` (out of range) | 400 each | 400 both | Pass | M12, M13 |
+| S23 | Unauthenticated access | `POST /api/events/{id}/registrations` with no token | 401 `UNAUTHENTICATED` | 401 `UNAUTHENTICATED` | Pass | M14 |
+| S24 | Token tampering | Register with a token whose payload claims `"role":"Admin"` but is unsigned | 401 `UNAUTHENTICATED` | 401 `UNAUTHENTICATED` | Pass | M15 |
+| S25 | Unauthorized role | An **Organiser** tries to register for an event | 403 `FORBIDDEN` | 403 `FORBIDDEN` | Pass | M16 |
+| S26 | Race / duplicate | The same student registers twice for one event | 409 `ALREADY_REGISTERED`; `registeredCount` rises by exactly 1 | 409 `ALREADY_REGISTERED`; count = 1 | Pass | M18, M19 |
+| S27 | Race / capacity | Students race for the last seat on a `capacity: 1` event, sequentially and then **four at the same instant** | exactly one 201, the rest 409 `EVENT_FULL`; `registeredCount` never exceeds `capacity` | 201 then 409 `EVENT_FULL`. Concurrent run: **1 x 201, 3 x 409, registeredCount = 1, seatsLeft = 0** | Pass | M20, M21, `tests/race-demo.sh` |
+| S28 | Ownership / access check | Student B deletes student A's ticket | 404 `REGISTRATION_NOT_FOUND` (**not** 403, because a 403 would confirm the ticket exists); A's ticket still active | 404 `REGISTRATION_NOT_FOUND`; ticket still `registered` | Pass | M24, M25 |
+| S29 | Unauthorized role | A Student calls the check-in endpoint | 403 `FORBIDDEN` | 403 `FORBIDDEN` | Pass | M26 |
+| S30 | Invalid input | Check-in with `"not-a-code"`, then with a well-formed but unknown code | 400 `VALIDATION_ERROR`, then 404 `TICKET_NOT_FOUND` | 400, then 404 `TICKET_NOT_FOUND` | Pass | M27, M28 |
+| S31 | Replay | The same ticket code is scanned twice | first 200, second 409 `ALREADY_CHECKED_IN` | 200 then 409 `ALREADY_CHECKED_IN` | Pass | M29, M30 |
+| S32 | Data exposure | A Student requests the attendee list of an event | 403 `FORBIDDEN` (otherwise anyone could harvest who attends what) | 403 `FORBIDDEN` | Pass | M32 |
+| S33 | Malicious upload | Poster upload whose bytes are `<script>alert(1)</script>` | 400 `VALIDATION_ERROR`: the type is read from the file's first bytes, so a `.png` name does not help | 400 `VALIDATION_ERROR` | Pass | M38 |
+| S34 | Ownership / access check | A Student uploads a poster to somebody's event | 403 `FORBIDDEN` | 403 `FORBIDDEN` | Pass | M40 |
+| S35 | Data exposure | The posters bucket is reached directly without a signed link | refused: `BlockPublicAcls`/`RestrictPublicBuckets` are on and the only access is a 5-minute signed URL | 200 with `expiresIn: 300`; the bucket itself blocks public access | Pass | M41 |
+| S36 | Invalid input | `POST /api/checkin` with `Content-Type: text/plain`, then with broken JSON | 415, then 400 | 415, then 400 | Pass | M42, M43 |
+
+**On S27.** Running two registrations one after the other only shows that the second one is refused, which a
+naive "read the count, then write" implementation would also pass. `tests/race-demo.sh` therefore starts four
+registrations in the background and waits on them together, so they reach DynamoDB at the same moment. The
+result was one `201` and three `409 EVENT_FULL`, with `registeredCount` finishing at exactly 1: the seat
+cannot be sold twice because the capacity check is a `ConditionExpression` inside the same transaction that
+writes the ticket, not a separate read.
 
 ## 13. Integrated testing
 
@@ -532,5 +598,85 @@ Also see Figures 1 to 5 (alarm, logs, audit log, unauthenticated request, form v
 
 ## Mohamed (245657)
 
-*[Mohamed: same structure: owned components, functions, frontend, backend/API, data operations, security
-controls, tests, integration, decisions, difficulties, repository evidence.]*
+**Owned components:** S2b Event Catalogue (`backend/events-catalogue`, Lambda `eventhub-events-catalogue`),
+S3 Registration & Ticketing (`backend/registrations`, Lambda `eventhub-registrations`) and the asynchronous
+email pipeline (`backend/email-sender`, Lambda `eventhub-email-sender` behind SQS). I also led the Floci
+infrastructure: the DynamoDB tables and seed data, the API Gateway routes for both of my Lambdas, the SQS
+queue and its dead-letter queue, and the posters bucket.
+
+**Functions implemented:**
+- S2b: browse and search published events (keyword, category, date, sort, limit), event detail with seats
+  left, the category list, poster upload to S3 and a signed link to display it.
+- S3: a student registers for an event (capacity check and duplicate check in one transaction), views their
+  own tickets, cancels a ticket and releases the seat; an organiser views the attendee list of their own
+  event and checks attendees in by ticket code; a confirmation email is queued on registration.
+
+**Frontend:** the public catalogue on the home page (`js/index.js`: search bar, category filter, date filter,
+sort, result cards), the event detail page with the Register button (`event.html`, `js/event.js`), the
+student's tickets page with Cancel (`my-tickets.html`, `js/my-tickets.js`), and the organiser's check-in desk
+with the attendee list (`checkin.html`, `js/checkin.js`). Every value coming back from the API is written
+with `textContent`, never `innerHTML`, so an event title typed by an organiser can never run as script.
+
+**Backend / API:** two separate Express apps, each with its own `app.js` / `lambda.js` / `server.js`,
+routes → controllers → services, wrapped with `serverless-http` and following Adam's `backend/identity`
+reference layout and `backend/shared` middleware; 11 endpoints with the validation and status codes in
+section 3, plus the SQS-triggered handler, which is a plain Lambda rather than an Express app.
+
+**Data operations:** DynamoDB with the AWS SDK. The core of my part is one `TransactWriteItems` that writes
+the ticket and increments the seat counter together, with a `ConditionExpression` on each half
+(`attribute_not_exists(id) OR status = 'cancelled'`, and `registeredCount < capacity AND status =
+'published'`), reading `error.CancellationReasons` to tell `ALREADY_REGISTERED` from `EVENT_FULL`. Because
+the registrations table is keyed on `id`, I derive that id deterministically from the event id and the user
+id the way a UUIDv5 is built, so a duplicate registration **collides with its own first row** and is refused
+by the database rather than by a read-then-write check in Node. Also: queries on three indexes
+(`eventId-index`, `userId-index`, `ticketCode-index`), a conditional update so a ticket can be checked in
+exactly once, filtered scans for the catalogue, and `PutObject`/signed `GetObject` on S3 for posters.
+
+**Security controls:** every route uses Adam's `requireAuth`/`requireRole`; ownership is re-checked inside
+the DynamoDB condition, not only in Node; 404 instead of 403 wherever a 403 would confirm that a record
+exists; allow-list validation on every query parameter; unguessable, non-sequential ticket codes; a ticket
+that works exactly once; uploads validated by magic bytes rather than by file name or `Content-Type`, with
+the S3 key built from the event id so `../` in a file name cannot escape; a private posters bucket reached
+only by 5-minute signed links; security headers (CSP, `nosniff`, `X-Frame-Options`, `no-store`) on the API;
+and an audit entry for every refusal as well as every success.
+
+**Tests:** `tests/mohamed.http`, 45 cases (M1–M45), of which 12 are security tests: rows S19 to S36 in
+section 12.
+
+**Integration:** my two Lambdas read the `events` table that Adam's S2a writes, and `registeredCount` is the
+one field I write back to it, which is the project's clearest least-privilege example: my IAM policy allows
+`UpdateItem` on `eventhub-events` only for the attributes `id` and `registeredCount`
+(`infra/iam/registrations-policy.json`), and the catalogue role may touch only `posterKey`. My registrations
+Lambda is also the producer for the email pipeline that the `email-sender` Lambda consumes.
+
+**Decisions:**
+- Registering is a **transaction, not a check followed by a write.** A read-then-write would let two students
+  both pass the capacity check before either writes. Pushing both conditions into DynamoDB makes
+  overbooking impossible rather than unlikely.
+- **404 over 403** for other people's tickets and for draft events. Returning 403 is a small information
+  leak: it confirms the record exists.
+- **Queue the email, do not send it.** A slow or failing email provider must never make a registration fail.
+  Three failures send the job to the dead-letter queue instead of looping.
+- **Poster type checked by bytes, not by name.** A file called `poster.png` is not a PNG.
+- My rate limiter is **per Lambda container and I say so** in the code: a shared counter would need its own
+  DynamoDB table, and my role deliberately is not granted one. The real protections against the attacks it
+  would mitigate are the DynamoDB conditions and the size of the ticket-code space, not the limiter.
+
+**Difficulties:**
+- Getting Floci running at all took most of a day: WSL2 reported that virtualisation was disabled while the
+  BIOS reported it enabled. The cause was `hypervisorlaunchtype` set to `off`, on top of a corrupted Windows
+  component store (a `pending.xml` that survived reboots) that had to be repaired with
+  `DISM /Online /Cleanup-Image /RestoreHealth` before the Hyper-V services existed at all.
+- On Lambda, `serverless-http` hands Express the body as a `Buffer`, so `express.json()` skips it and every
+  `POST` with a body failed validation. The project's `shared/http.js` `parseLambdaBody` fixes this; I hit
+  the same problem independently while testing an earlier build and traced it with a temporary echo route.
+- `capacity` and `status` are reserved words in DynamoDB, so both have to be aliased
+  (`#cap`, `#st`) inside the condition expression.
+- Floci stores IAM policies but does not enforce them, so a denied call cannot be demonstrated live against
+  the emulator. The least-privilege design is therefore evidenced by the policy documents and by reasoning
+  about them, not by a screenshot of an `AccessDeniedException`.
+
+**Repository evidence:** branch `feature/mohamed-registrations-catalogue`, merged into `main` by pull
+request. My files: `backend/registrations/`, `backend/events-catalogue/`, `backend/email-sender/`,
+`frontend/{event,my-tickets,checkin}.html`, `frontend/js/{index,event,my-tickets,checkin}.js`,
+`infra/setup-email-trigger.sh`, my route blocks in `infra/api-gateway.sh`, and `tests/mohamed.http`.

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: http://localhost:4566; connect-src 'self' http://*.execute-api.localhost.floci.io:4566 http://localhost:4566">
+    <title>Check in - EventHub</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+    <h1>EventHub</h1>
+    <nav id="main-nav"></nav>
+</header>
+<main class="container">
+    <section class="panel">
+        <h2>Check in an attendee</h2>
+        <p class="hint">Type the code from the student&rsquo;s ticket. A ticket works once.</p>
+        <form id="checkin-form" class="inline-form">
+            <label for="ticketCode">Ticket code</label>
+            <input id="ticketCode" name="ticketCode" maxlength="11" placeholder="ABCDE-12345"
+                   autocomplete="off" required>
+            <button type="submit">Check in</button>
+        </form>
+        <p id="page-message" class="message" aria-live="polite"></p>
+    </section>
+    <section class="panel">
+        <div class="panel-title">
+            <h2>Attendees</h2>
+        </div>
+        <form id="attendees-form" class="inline-form">
+            <label for="eventPicker">Event</label>
+            <select id="eventPicker" aria-label="Choose one of your events"></select>
+            <button type="submit">Show list</button>
+        </form>
+        <p id="attendees-message" class="message" aria-live="polite"></p>
+        <table>
+            <thead>
+            <tr><th>#</th><th>Ticket code</th><th>Registered</th><th>Checked in</th></tr>
+            </thead>
+            <tbody id="attendees"></tbody>
+        </table>
+    </section>
+</main>
+<script src="js/config.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/nav.js" defer></script>
+<script src="js/checkin.js" defer></script>
+</body>
+</html>
