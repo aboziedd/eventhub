@@ -11,7 +11,7 @@ organisers publish events, students register and get a ticket, and admins contro
 | Student | Owns | AWS services in their component |
 |---|---|---|
 | Adam Abozied | S1 Identity & Administration, S2a Event Management (organiser side) | Lambda, DynamoDB, Secrets Manager, IAM, CloudWatch Logs |
-| Mohamed | S3 Registration & Ticketing, S2b Event Catalogue (public side) | Lambda, DynamoDB, SQS, S3, IAM |
+| Mohamed Salim | S3 Registration & Ticketing, S2b Event Catalogue (public side) | Lambda, DynamoDB, SQS, S3, IAM |
 
 Full plan and task split: [docs/plan.md](docs/plan.md).
 

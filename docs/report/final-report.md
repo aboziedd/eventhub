@@ -1,7 +1,7 @@
 # EventHub – University Events Platform
 
 **Cloud Computing and Cloud Security (26CSCN29H) – Final Phase report (technical evidence pack)**
-**Group 45:** Adam Abozied (231330), Mohamed (245657)
+**Group 45:** Adam Abozied (231330), Mohamed Salim (245657)
 **Repository:** https://github.com/aboziedd/eventhub
 
 > Malak Hani (240684) did not take part in the Final Phase. Her service (S2 Event Management) was split
@@ -596,7 +596,7 @@ row without buttons (an admin cannot change their own account).*
 
 Also see Figures 1 to 5 (alarm, logs, audit log, unauthenticated request, form validation).
 
-## Mohamed (245657)
+## Mohamed Salim (245657)
 
 **Owned components:** S2b Event Catalogue (`backend/events-catalogue`, Lambda `eventhub-events-catalogue`),
 S3 Registration & Ticketing (`backend/registrations`, Lambda `eventhub-registrations`) and the asynchronous
