@@ -1,11 +1,10 @@
 # EventHub – University Events Platform
 
 Cloud Computing and Cloud Security (26CSCN29H), Final Phase report
-Group 45: Adam Abozied (231330), Mohamed Salim (245657)
+Group 45: Adam Abozied (231330), Mohamed Salim (245657), Malak Hani (240684)
 Repository: https://github.com/aboziedd/eventhub
 
-> Malak Hani (240684) did not take part in the Final Phase. Her part (S2 Event Management) was split between
-> Adam (organiser side) and Mohamed (public catalogue). The lecturer was told by email.
+> Malak Hani (240684): contribution to be confirmed with the lecturer.
 
 ---
 
