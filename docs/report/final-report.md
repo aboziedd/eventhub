@@ -43,27 +43,10 @@ who did what.
 
 Deployed on **Floci**, a local emulator of AWS (http://localhost:4566), using the same commands as real AWS.
 
-```
-                        ┌──────────────────────────── Floci (local AWS, us-east-1) ────────────────────────────┐
-                        │                                                                                       │
-  Browser ──1. GET page──►  Amazon S3  eventhub-web  (index.html, css/, js/)                                    │
-     │                  │                                                                                       │
-     └──2. fetch() + JWT ──► API Gateway HTTP API  eventhub-http-api  (only declared routes, stage $default)    │
-                        │        │ 3. invoke (AWS_PROXY)                                                        │
-                        │        ├──► Lambda eventhub-identity          (S1, Adam)   ─┐                          │
-                        │        ├──► Lambda eventhub-events-manage     (S2a, Adam)  ─┤ 4. AWS SDK               │
-                        │        ├──► Lambda eventhub-events-catalogue  (S2b, Mohamed)┤──► DynamoDB (7 tables)   │
-                        │        └──► Lambda eventhub-registrations     (S3, Mohamed) ┘──► S3 eventhub-posters   │
-                        │                          │ 5. email job                                                │
-                        │                          ▼                                                             │
-                        │                  SQS eventhub-email-queue ──► Lambda eventhub-email-sender ──6──────────┼──► Resend API
-                        │                          (after 3 failures → eventhub-email-dlq)                (external)
-                        │                                                                                       │
-                        │  Secrets Manager: eventhub/jwt-secret, eventhub/resend-api-key                        │
-                        │  IAM: one role + one least-privilege policy per Lambda                                │
-                        │  CloudWatch Logs /aws/lambda/<function> + metric filters + alarm                       │
-                        └───────────────────────────────────────────────────────────────────────────────────────┘
-```
+![EventHub architecture](screenshots/00-architecture.png)
+*Architecture diagram: every part of EventHub on Floci. Numbers on the arrows: 1 the browser loads the website from S3; 2 it calls the API with the JWT; 3 API Gateway invokes
+the Lambda that owns the route (AWS_PROXY); 4 the Lambda uses the AWS SDK; 5 a registration puts an email job on SQS;
+6 the email Lambda calls the Resend API over HTTPS.*
 
 **Layers and how they talk**
 
@@ -75,16 +58,16 @@ Deployed on **Floci**, a local emulator of AWS (http://localhost:4566), using th
 | Async / external | SQS queue + `email-sender` Lambda → Resend email API | Registration does not wait for the email to be sent |
 | Security / operations | Secrets Manager, IAM, CloudWatch Logs + metrics + alarm | Used by every Lambda |
 
-The S2b, S3 and email-sender parts of the diagram are implemented as drawn. Two details worth noting:
-the `eventhub-posters` bucket is reached only by `eventhub-events-catalogue` (uploads, and the signed links
-that let a browser display a poster), and `eventhub-email-sender` is the one Lambda **not** behind API
-Gateway: SQS invokes it directly (`infra/setup-email-trigger.sh`).
+The S2b, S3 and email-sender parts of the diagram are implemented as drawn. The
+`eventhub-posters` bucket is reached only by `eventhub-events-catalogue` (uploads, and the signed links
+that let a browser display a poster). `eventhub-email-sender` is the only Lambda without an API Gateway
+route; SQS invokes it directly (`infra/setup-email-trigger.sh`).
 
 ---
 
 ## 3. Service and API list, data model
 
-Every service applies business rules, not only CRUD, and every service is connected to at least one other one
+Every service applies business rules on top of CRUD and is connected to at least one other service
 (shared login token, shared `events` table, email queue).
 
 Error format for every service: `{ "error": { "code": "...", "message": "..." } }`.
@@ -132,7 +115,7 @@ the Student into an Organiser; an admin cannot change or suspend their own accou
 
 Business rules: only `published` events are visible here, and a `draft` answers **404**, exactly as an
 unknown id does, so the catalogue cannot be used to discover unpublished events. Every filter is checked
-against an allow-list and rejected with 400 if it does not match; the query is never "repaired". The
+against an allow-list and rejected with 400 if it does not match; a bad value is never corrected and used. The
 response is built field by field (`publicView()`), so an internal column added to the table later is
 never exposed by accident. `seatsLeft` is computed as `capacity - registeredCount`. Posters live in a
 bucket that blocks all public access; `GET .../poster` returns a **signed link that expires after
@@ -255,11 +238,14 @@ need (indexes such as `email-index`, `eventId-index`); and we have less control 
 ```bash
 docker compose -f infra/floci/docker-compose.yml up -d
 bash infra/setup-all.sh
-bash infra/deploy-lambda.sh identity
-bash infra/deploy-lambda.sh events-manage      # + Mohamed's Lambdas
+for F in identity events-manage events-catalogue registrations email-sender; do
+  bash infra/deploy-lambda.sh $F
+done
+bash infra/setup-email-trigger.sh
 bash infra/api-gateway.sh
-bash infra/monitoring.sh
 bash infra/deploy-frontend.sh
+bash infra/create-admin.sh
+bash infra/monitoring.sh
 ```
 
 ---
@@ -275,7 +261,7 @@ bash infra/deploy-frontend.sh
 | T5 | NoSQL injection or malformed input through forms and query strings | Data / API | All endpoints | Validation of types, lengths, allowed values, dates and ranges in every controller; the DynamoDB SDK sends values as typed parameters (no queries built from text); body must be JSON (415), max 10 KB | A3, A4, A5, C4 to C8, B14, B20 |
 | T6 | Stored cross-site scripting: a script inside an event title or a name shown to other users | API / application | Website pages | Every value from the API is shown with `textContent`, never `innerHTML`; Content-Security-Policy on every page allows only our own scripts and calls only to our API | `frontend/README.md` rules, all pages |
 | T7 | Secrets leaked through the repository or the frontend | Cloud configuration | Repository, website | JWT secret generated randomly inside Secrets Manager; `.env` git-ignored; only `.env.example` with empty values committed; diff checked before every commit; nothing secret in `frontend/` | A16, secret check before every commit |
-| T8 | Over-privileged Lambda: a bug or compromise in one function gives access to all data | Cloud configuration | IAM | One role per Lambda with only its own tables, actions, secret and log group (the catalogue can read but not write events; the email sender cannot read any table) | `infra/iam/*.json`, `bash infra/check.sh` |
+| T8 | Over-privileged Lambda: a bug or compromise in one function gives access to all data | Cloud configuration | IAM | One role per Lambda with only its own tables, actions, secret and log group (the catalogue can read events and change only `posterKey`; the email sender can read only the email and name of a user) | `infra/iam/*.json`, `bash infra/check.sh` |
 | T9 | Sensitive data leaked in logs or error messages (password hashes, tokens, stack traces) | Data | All Lambdas, CloudWatch | `publicUser()` never returns `passwordHash`; the central error handler returns a generic 500 message; request logs contain only method, path, status, time and user id | A16, B13 |
 | T10 | Lost registrations or double decisions when two requests arrive at the same time | API / application | events-manage, identity, registrations | Delete only if `registeredCount = 0`, organiser requests decided only if still `pending`, both checked inside DynamoDB; capacity cannot go below registrations; registering writes the ticket and increments `registeredCount` in a single `TransactWriteItems`, with `registeredCount < capacity` as a condition, so the event cannot be overbooked even if two students click Register in the same millisecond | C19, B10 |
 | T11 | Misconfigured CORS lets any website call the API from a user's browser | Cloud configuration | API | `CORS_ORIGINS` allow-list with only our website origin | A15 |
@@ -446,9 +432,9 @@ Written as `tests/mohamed.http` (45 cases, M1–M45) and run against the deploye
 **On S27.** Running two registrations one after the other only shows that the second one is refused, which a
 naive "read the count, then write" implementation would also pass. `tests/race-demo.sh` therefore starts four
 registrations in the background and waits on them together, so they reach DynamoDB at the same moment. The
-result was one `201` and three `409 EVENT_FULL`, with `registeredCount` finishing at exactly 1: the seat
+result was one `201` and three `409 EVENT_FULL`, with `registeredCount` finishing at exactly 1. The seat
 cannot be sold twice because the capacity check is a `ConditionExpression` inside the same transaction that
-writes the ticket, not a separate read.
+writes the ticket.
 
 ## 13. Integrated testing
 
@@ -485,7 +471,7 @@ registrations through the registrations Lambda.
 | S3 | 2 buckets, a few small files | Free tier |
 | SQS | 2 queues | Free tier (1M requests/month) |
 | Secrets Manager | 2 secrets | About $0.40 per secret per month (the only paid item, about $0.80/month) |
-| CloudWatch | log groups, 4 metric filters, 1 alarm | Free tier (5 GB logs, 10 alarms) |
+| CloudWatch | 5 log groups, 4 metric filters on each, 1 alarm | Free tier (5 GB logs, 10 alarms) |
 
 On Floci everything runs on our own PC and costs nothing.
 
@@ -503,7 +489,8 @@ moved to a queue, so a slow email service does not slow down registration.
 
 - **Configuration:** every AWS resource is created by scripts in `infra/` that are safe to run again. After
   accidental deletion or a misconfiguration: `bash infra/reset-all.sh --yes` (optional, to start clean) then
-  `setup-all.sh`, `deploy-lambda.sh` for each Lambda, `api-gateway.sh`, `monitoring.sh`, `deploy-frontend.sh`.
+  `setup-all.sh`, `deploy-lambda.sh` for each of the 5 Lambdas, `setup-email-trigger.sh`, `api-gateway.sh`,
+  `deploy-frontend.sh`, `create-admin.sh` and `monitoring.sh` (the order in section 6).
   This was tested: everything was deleted and rebuilt from the repository, and `/api/health` answered 200 again
   (`docs/deployment.md`, recovery test).
 - **IAM policies** live in Git (`infra/iam/`); a wrong change in Floci is undone with `update-policies.sh`.
@@ -597,8 +584,8 @@ registrations read.
 - A `curl -i` test showed the header `X-Powered-By: Express`, which tells attackers our framework. Removed
   with `app.disable('x-powered-by')` in both Lambdas (test S18).
 
-**Repository evidence:** pull requests #1 to #8 on https://github.com/aboziedd/eventhub/pulls?q=is%3Apr+is%3Aclosed
-(commits prefixed `S1:`, `S2a:`, `Frontend:`, `Monitoring:`).
+**Repository evidence:** pull requests #1 to #10, #12 and #13 on https://github.com/aboziedd/eventhub/pulls?q=is%3Apr+is%3Aclosed
+(commits prefixed `S1:`, `S2a:`, `Frontend:`, `Monitoring:`, `Report:`), and the review of Mohamed's work before the merge.
 
 ![Admin page, users](screenshots/04-admin-users.png)
 *Figure 6: admin page: every user with role and status, a suspended user with Reactivate, and the admin's own
@@ -635,18 +622,18 @@ routes → controllers → services, wrapped with `serverless-http` and followin
 reference layout and `backend/shared` middleware; 11 endpoints with the validation and status codes in
 section 3, plus the SQS-triggered handler, which is a plain Lambda rather than an Express app.
 
-**Data operations:** DynamoDB with the AWS SDK. The core of my part is one `TransactWriteItems` that writes
+**Data operations:** DynamoDB with the AWS SDK. Registering is one `TransactWriteItems` that writes
 the ticket and increments the seat counter together, with a `ConditionExpression` on each half
 (`attribute_not_exists(id) OR status = 'cancelled'`, and `registeredCount < capacity AND status =
 'published'`), reading `error.CancellationReasons` to tell `ALREADY_REGISTERED` from `EVENT_FULL`. Because
 the registrations table is keyed on `id`, I derive that id deterministically from the event id and the user
-id the way a UUIDv5 is built, so a duplicate registration **collides with its own first row** and is refused
-by the database rather than by a read-then-write check in Node. Also: queries on three indexes
+id the way a UUIDv5 is built, so a duplicate registration gets the same id as the first one and DynamoDB
+refuses it; there is no separate read-then-write check in Node. Also: queries on three indexes
 (`eventId-index`, `userId-index`, `ticketCode-index`), a conditional update so a ticket can be checked in
 exactly once, filtered scans for the catalogue, and `PutObject`/signed `GetObject` on S3 for posters.
 
-**Security controls:** every route uses Adam's `requireAuth`/`requireRole`; ownership is re-checked inside
-the DynamoDB condition, not only in Node; 404 instead of 403 wherever a 403 would confirm that a record
+**Security controls:** every route uses Adam's `requireAuth`/`requireRole`; ownership is checked in Node and
+again inside the DynamoDB condition; 404 instead of 403 wherever a 403 would confirm that a record
 exists; allow-list validation on every query parameter; unguessable, non-sequential ticket codes; a ticket
 that works exactly once; uploads validated by magic bytes rather than by file name or `Content-Type`, with
 the S3 key built from the event id so `../` in a file name cannot escape; a private posters bucket reached
@@ -656,24 +643,24 @@ and an audit entry for every refusal as well as every success.
 **Tests:** `tests/mohamed.http`, 45 cases (M1–M45), of which 12 are security tests: rows S19 to S36 in
 section 12.
 
-**Integration:** my two Lambdas read the `events` table that Adam's S2a writes, and `registeredCount` is the
-one field I write back to it, which is the project's clearest least-privilege example: my IAM policy allows
-`UpdateItem` on `eventhub-events` only for the attributes `id` and `registeredCount`
-(`infra/iam/registrations-policy.json`), and the catalogue role may touch only `posterKey`. My registrations
-Lambda is also the producer for the email pipeline that the `email-sender` Lambda consumes.
+**Integration:** my two Lambdas read the `events` table that Adam's S2a writes. `registeredCount` is the only
+field I write back to it: my IAM policy allows `UpdateItem` on `eventhub-events` only with the attributes `id`,
+`registeredCount`, `capacity` and `status` (the last two are only read by the condition), in
+`infra/iam/registrations-policy.json`. The catalogue role may change only `posterKey`. My registrations Lambda
+puts the email jobs on the queue that the `email-sender` Lambda reads.
 
 **Decisions:**
-- Registering is a **transaction, not a check followed by a write.** A read-then-write would let two students
-  both pass the capacity check before either writes. Pushing both conditions into DynamoDB makes
-  overbooking impossible rather than unlikely.
-- **404 over 403** for other people's tickets and for draft events. Returning 403 is a small information
-  leak: it confirms the record exists.
-- **Queue the email, do not send it.** A slow or failing email provider must never make a registration fail.
-  Three failures send the job to the dead-letter queue instead of looping.
-- **Poster type checked by bytes, not by name.** A file called `poster.png` is not a PNG.
-- My rate limiter is **per Lambda container and I say so** in the code: a shared counter would need its own
-  DynamoDB table, and my role deliberately is not granted one. The real protections against the attacks it
-  would mitigate are the DynamoDB conditions and the size of the ticket-code space, not the limiter.
+- Registering is one transaction. With a read followed by a write, two students could both pass the
+  capacity check before either of them writes. Both conditions are checked inside DynamoDB, so the event
+  cannot be overbooked.
+- Other people's tickets and draft events answer 404 instead of 403, because a 403 confirms that the
+  record exists.
+- The email is queued instead of sent during the request, so a slow or failing email provider cannot make a
+  registration fail. After three failures the job goes to the dead-letter queue.
+- The poster type is checked from the first bytes of the file. A file named `poster.png` can contain anything.
+- My rate limiter works per Lambda container, and the code comment says so. A shared counter would need its
+  own DynamoDB table, which my role does not have. Double registration and ticket guessing are stopped by the
+  DynamoDB conditions and the size of the ticket-code space.
 
 **Difficulties:**
 - Getting Floci running at all took most of a day: WSL2 reported that virtualisation was disabled while the
@@ -686,10 +673,9 @@ Lambda is also the producer for the email pipeline that the `email-sender` Lambd
 - `capacity` and `status` are reserved words in DynamoDB, so both have to be aliased
   (`#cap`, `#st`) inside the condition expression.
 - Floci stores IAM policies but does not enforce them, so a denied call cannot be demonstrated live against
-  the emulator. The least-privilege design is therefore evidenced by the policy documents and by reasoning
-  about them, not by a screenshot of an `AccessDeniedException`.
+  the emulator. The least-privilege design is shown by the policy documents in `infra/iam/` instead of a
+  live `AccessDeniedException`.
 
-**Repository evidence:** branch `feature/mohamed-registrations-catalogue`, merged into `main` by pull
-request. My files: `backend/registrations/`, `backend/events-catalogue/`, `backend/email-sender/`,
+**Repository evidence:** my four commits, reviewed by Adam and merged into `main` (merge commit `48064ba`). My files: `backend/registrations/`, `backend/events-catalogue/`, `backend/email-sender/`,
 `frontend/{event,my-tickets,checkin}.html`, `frontend/js/{index,event,my-tickets,checkin}.js`,
 `infra/setup-email-trigger.sh`, my route blocks in `infra/api-gateway.sh`, and `tests/mohamed.http`.
