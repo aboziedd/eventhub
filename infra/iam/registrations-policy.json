@@ -5,7 +5,10 @@
       "Sid": "RegistrationsReadWrite",
       "Effect": "Allow",
       "Action": [
-        "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:Query"
       ],
       "Resource": [
         "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-registrations",
@@ -24,7 +27,14 @@
       "Action": "dynamodb:UpdateItem",
       "Resource": "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-events",
       "Condition": {
-        "ForAllValues:StringEquals": { "dynamodb:Attributes": ["id", "registeredCount"] }
+        "ForAllValues:StringEquals": {
+          "dynamodb:Attributes": [
+            "id",
+            "registeredCount",
+            "capacity",
+            "status"
+          ]
+        }
       }
     },
     {
@@ -54,7 +64,11 @@
     {
       "Sid": "OwnLogsOnly",
       "Effect": "Allow",
-      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
       "Resource": "arn:aws:logs:us-east-1:000000000000:log-group:/aws/lambda/eventhub-registrations:*"
     }
   ]

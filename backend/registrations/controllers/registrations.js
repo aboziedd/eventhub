@@ -55,16 +55,18 @@ async function register(req, res, next) {
       targetId: eventId, ip: clientIp(req), details: { registrationId: result.registration.id }
     });
 
+    const event = await service.findEvent(eventId);
+
     // Queued, not sent here: a slow or broken email provider must not make the
     // student's registration fail. The email-sender Lambda picks the job up.
+    // No email address goes into the message - the sender looks the recipient up itself.
     await emailQueue.queueConfirmation({
       userId: req.user.id,
-      name: req.user.name,
       eventId,
-      ticketCode: result.registration.ticketCode
+      ticketCode: result.registration.ticketCode,
+      event
     });
 
-    const event = await service.findEvent(eventId);
     return res.status(201).json(ticketView(result.registration, event));
   } catch (error) {
     return next(error);

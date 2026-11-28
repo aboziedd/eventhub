@@ -13,7 +13,6 @@ const secrets = new SecretsManagerClient({});
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
 const USERS_TABLE = process.env.USERS_TABLE;
-const EVENTS_TABLE = process.env.EVENTS_TABLE;
 const FROM = process.env.EMAIL_FROM || 'EventHub <onboarding@resend.dev>';
 
 // Read once per cold start and keep in memory, so Secrets Manager is not called per message
@@ -36,36 +35,61 @@ function escapeHtml(text) {
   ));
 }
 
-async function lookup(table, id) {
+// The recipient is looked up here, never taken from the queue message or the browser.
+// ProjectionExpression asks for the address and the display name ONLY, so the password
+// hash is never read into this Lambda - and the IAM role is capped at the same three
+// attributes (infra/iam/email-sender-policy.json).
+// "name" is a reserved word in DynamoDB, hence the #n alias.
+async function findRecipient(userId) {
   try {
-    const result = await db.send(new GetCommand({ TableName: table, Key: { id } }));
+    const result = await db.send(new GetCommand({
+      TableName: USERS_TABLE,
+      Key: { id: userId },
+      ProjectionExpression: 'email, #n',
+      ExpressionAttributeNames: { '#n': 'name' }
+    }));
     return result.Item || null;
   } catch (error) {
     // A missing read permission must not spin the queue: log it and let the caller skip
-    console.error(JSON.stringify({ type: 'lookup-failed', table, error: error.name }));
+    console.error(JSON.stringify({ type: 'lookup-failed', table: USERS_TABLE, error: error.name }));
     return null;
   }
 }
 
-async function sendOne(job, apiKey) {
-  const user = await lookup(USERS_TABLE, job.userId);
-  const event = await lookup(EVENTS_TABLE, job.eventId);
+async function sendOne(job, apiKey, live) {
+  const user = await findRecipient(job.userId);
 
   if (!user || !user.email) {
-    // Nothing to send to. Not an error: the job is dropped rather than retried for ever.
+    // Nothing to send to. Returning normally means this message is DELETED rather than
+    // retried: a user who no longer exists will never start existing, so retrying until
+    // the message reaches the dead-letter queue would only make noise.
     console.warn(JSON.stringify({ type: 'email.skipped', reason: 'no_recipient', userId: job.userId }));
     return;
   }
 
-  const title = event ? event.title : 'your event';
+  // The event's details travel in the message: this Lambda may read eventhub-users only.
+  const title = job.eventTitle || 'your event';
   const subject = `Your EventHub ticket: ${title}`;
+  const where = job.eventVenue && job.eventStartsAt
+    ? `<p>${escapeHtml(job.eventVenue)} &middot; ${escapeHtml(job.eventStartsAt)}</p>` : '';
   const html = `
-    <p>Hello ${escapeHtml(job.name || 'there')},</p>
+    <p>Hello ${escapeHtml(user.name || 'there')},</p>
     <p>You are registered for <strong>${escapeHtml(title)}</strong>.</p>
     <p>Your ticket code is <strong>${escapeHtml(job.ticketCode)}</strong>.
        Show it at the door to be checked in.</p>
-    ${event ? `<p>${escapeHtml(event.venue)} &middot; ${escapeHtml(event.startsAt)}</p>` : ''}
+    ${where}
     <p>See you there,<br>EventHub</p>`;
+
+  // No real key configured yet (setup-all.sh seeds the placeholder "NOT-SET").
+  // The recipient has still been resolved above, so the whole chain is proved except the
+  // final HTTPS call. The address itself is never logged.
+  if (!live) {
+    console.log(JSON.stringify({
+      type: 'email.skipped', reason: 'no_api_key',
+      eventId: job.eventId, userId: job.userId, recipientResolved: true
+    }));
+    return;
+  }
 
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -74,8 +98,18 @@ async function sendOne(job, apiKey) {
   });
 
   if (!response.ok) {
-    // Thrown so this one message is retried, and lands in the DLQ if it keeps failing.
-    // The body may contain the provider's own detail, so only the status is logged.
+    // 401/403 means the API key is wrong or revoked. That will not fix itself, so
+    // retrying three times and filling the dead-letter queue achieves nothing: log it
+    // loudly and drop the message. Everything else (429, 5xx, a timeout) is worth a
+    // retry, so it is thrown and SQS redelivers it.
+    // The response body may carry the provider's own detail, so only the status is logged.
+    if (response.status === 401 || response.status === 403) {
+      console.error(JSON.stringify({
+        type: 'email.failed', reason: 'bad_api_key', status: response.status,
+        hint: 'Set a real key: aws secretsmanager put-secret-value --secret-id eventhub/resend-api-key --secret-string re_xxx'
+      }));
+      return;
+    }
     throw new Error(`Resend answered ${response.status}`);
   }
   console.log(JSON.stringify({ type: 'email.sent', eventId: job.eventId, userId: job.userId }));
@@ -85,21 +119,13 @@ exports.handler = async (event) => {
   const apiKey = await getApiKey();
   const batchItemFailures = [];
 
-  // No real key configured yet (setup-all.sh seeds the placeholder "NOT-SET").
-  // The pipeline is still proved end to end: the message is consumed and logged.
-  const live = apiKey && apiKey !== 'NOT-SET';
+  // "NOT-SET" is the placeholder setup-all.sh seeds until a real Resend key is added.
+  const live = Boolean(apiKey) && apiKey !== 'NOT-SET';
 
   for (const record of event.Records || []) {
     try {
       const job = JSON.parse(record.body);
-      if (!live) {
-        console.log(JSON.stringify({
-          type: 'email.skipped', reason: 'no_api_key',
-          eventId: job.eventId, userId: job.userId
-        }));
-        continue;
-      }
-      await sendOne(job, apiKey);
+      await sendOne(job, apiKey, live);
     } catch (error) {
       console.error(JSON.stringify({
         type: 'email.failed', messageId: record.messageId, error: error.message

@@ -4,8 +4,27 @@
     {
       "Sid": "ConsumeEmailQueueOnly",
       "Effect": "Allow",
-      "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
+      "Action": [
+        "sqs:ReceiveMessage",
+        "sqs:DeleteMessage",
+        "sqs:GetQueueAttributes"
+      ],
       "Resource": "arn:aws:sqs:us-east-1:000000000000:eventhub-email-queue"
+    },
+    {
+      "Sid": "ReadRecipientAddressOnly",
+      "Effect": "Allow",
+      "Action": "dynamodb:GetItem",
+      "Resource": "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-users",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "dynamodb:Attributes": [
+            "id",
+            "email",
+            "name"
+          ]
+        }
+      }
     },
     {
       "Sid": "ReadResendKeyOnly",
@@ -16,7 +35,11 @@
     {
       "Sid": "OwnLogsOnly",
       "Effect": "Allow",
-      "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
       "Resource": "arn:aws:logs:us-east-1:000000000000:log-group:/aws/lambda/eventhub-email-sender:*"
     }
   ]

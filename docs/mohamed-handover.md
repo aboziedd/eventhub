@@ -33,58 +33,61 @@ Kept as small as I could:
 4. **`frontend/css/style.css`** — appended one section at the end for the catalogue cards and poster.
 5. **`docs/report/final-report.md`** — filled in the eleven `*[Mohamed: ...]*` placeholders you left.
 
-## Three things that need your call
+## Two IAM changes, agreed with Adam and now in this branch
 
-### 1. `email-sender-policy.json` has no DynamoDB access (blocking for real email)
+### 1. The confirmation email can now be addressed
 
-The JWT payload in `docs/api-contract.md` is `{ sub, role, name }` — there is no `email` claim, and
-neither my registrations role nor the email-sender role may read `eventhub-users`. So the email Lambda
-has no way to find out where to send the message.
+`docs/api-contract.md` gives the JWT as `{ sub, role, name }` with no `email`, so the email Lambda had no
+way to find out where to send. Agreed approach, implemented here:
 
-I did **not** want to pass the address up from the browser (a client-supplied recipient is a spam relay),
-and I did not want to edit your policy without asking. The Lambda therefore looks the user up, and if the
-read is refused it logs `{"type":"lookup-failed"}` and skips that message instead of crashing or retrying
-for ever. The pipeline is still provable end to end; the message body just never goes out.
-
-To make it send for real, add one statement to `infra/iam/email-sender-policy.json`:
+- The queue message carries **no address**: `{ userId, eventId, ticketCode, eventTitle, eventVenue,
+  eventStartsAt }`. An address never passes through the browser or the queue.
+- `email-sender` looks the recipient up itself with `GetItem` on `eventhub-users` and a
+  `ProjectionExpression` of `email, #n` (`name` is a DynamoDB reserved word), so the password hash is never
+  read into the Lambda.
+- `infra/iam/email-sender-policy.json` gains one statement, capped to the same three attributes:
 
 ```json
 {
-  "Sid": "ReadRecipientAndEvent",
+  "Sid": "ReadRecipientAddressOnly",
   "Effect": "Allow",
   "Action": "dynamodb:GetItem",
-  "Resource": [
-    "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-users",
-    "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-events"
-  ]
+  "Resource": "arn:aws:dynamodb:us-east-1:000000000000:table/eventhub-users",
+  "Condition": {
+    "ForAllValues:StringEquals": { "dynamodb:Attributes": ["id", "email", "name"] }
+  }
 }
 ```
 
-The alternative is to add `email` to the JWT, but that puts an address in every token held by every
-browser, which seems worse. Your table, your call.
+- If the user is not found, the Lambda logs `{"type":"email.skipped","reason":"no_recipient"}` and returns
+  normally, which **deletes** the message. A user who no longer exists will not start existing, so retrying
+  to the dead-letter queue would only make noise.
 
-### 2. `registrations-policy.json` — the seat-counter condition needs two more attribute names
+**One deviation worth flagging.** Adam's note said to put *only* `userId` and `eventId` in the message. The
+event's title, venue and start time are in there too, because the new policy grants `eventhub-users` and
+nothing else — reading the event inside `email-sender` would need a second statement for `eventhub-events`.
+The registrations Lambda has already read the event by that point, so passing those three display fields
+costs nothing and keeps the policy exactly as agreed. The ticket code is in the message for the same reason:
+it is generated during the transaction and `email-sender` cannot read the registrations table. Say the word
+and I will swap it for a second policy statement instead.
 
-`UpdateSeatCounterOnly` limits `dynamodb:Attributes` to `["id", "registeredCount"]`. My update writes only
-`registeredCount`, but its `ConditionExpression` **reads** `capacity` and `status`:
+### 2. The seat counter is no longer blocked on real AWS
 
-```
-ConditionExpression: 'registeredCount < #cap AND #st = :published'
-```
+`UpdateSeatCounterOnly` in `infra/iam/registrations-policy.json` now lists
+`["id", "registeredCount", "capacity", "status"]`. The update still writes only `registeredCount`; the other
+two are read by the `ConditionExpression`, and `dynamodb:Attributes` covers condition expressions as well as
+writes.
 
-`dynamodb:Attributes` covers every attribute named in the request, condition expressions included, so on
-real AWS this call would be denied. Floci stores the policy without enforcing it, so it works on the
-emulator either way — which is exactly the kind of thing worth saying out loud in the report rather than
-discovering in a viva.
+### A stale file to delete
 
-Adding `"capacity"` and `"status"` to that list keeps the restriction meaningful: they can be read in a
-condition, and `registeredCount` stays the only attribute that can actually be written.
+`backend/email-sender/index.js` was an earlier name for the handler. It is now `lambda.js`, so
+`infra/deploy-lambda.sh` deploys it with the same `--handler lambda.handler` as everything else. If
+`index.js` is still in your checkout, delete it.
 
-### 3. A stale file to delete
+### Applying the policy changes on Floci
 
-`backend/email-sender/index.js` was an earlier name for the handler. It is now `lambda.js`, so that
-`infra/deploy-lambda.sh` can deploy it with the same `--handler lambda.handler` as everything else.
-If `index.js` is still in your checkout, delete it.
+`setup-all.sh` uses `create-policy`, which does nothing if the policy already exists. Run
+`bash infra/update-policies.sh` after pulling this branch, or the roles keep the old documents.
 
 ## A trap in api-gateway.sh, and the two scripts that work around it
 
@@ -114,6 +117,7 @@ any more; I left it rather than deleting a function without asking. `aws lambda 
 ```bash
 bash infra/setup-all.sh                          # tables, secrets, queues, buckets, roles
 bash infra/deploy-mohamed.sh                     # my 3 Lambdas + email trigger + API routes
+bash infra/update-policies.sh                    # IAM docs changed: create-policy alone will not update them
 bash infra/cleanup-old-api.sh                    # only needed once, on a stack built before the rewrite
 bash infra/fix-routes.sh                         # make sure my routes point at the new Lambdas
 bash infra/deploy-frontend.sh                    # pushes the pages to S3
