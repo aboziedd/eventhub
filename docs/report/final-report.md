@@ -131,7 +131,7 @@ the Student into an Organiser; an admin cannot change or suspend their own accou
 | GET | `/api/events/{id}/poster` | event is published and has a poster | 200, 400, 404 | Public |
 
 Business rules: only `published` events are visible here, and a `draft` answers **404**, exactly as an
-unknown id does — so the catalogue cannot be used to discover unpublished events. Every filter is checked
+unknown id does, so the catalogue cannot be used to discover unpublished events. Every filter is checked
 against an allow-list and rejected with 400 if it does not match; the query is never "repaired". The
 response is built field by field (`publicView()`), so an internal column added to the table later is
 never exposed by accident. `seatsLeft` is computed as `capacity - registeredCount`. Posters live in a
@@ -142,7 +142,7 @@ bucket that blocks all public access; `GET .../poster` returns a **signed link t
 
 | Method | Endpoint | Validates | Status codes | Roles |
 |---|---|---|---|---|
-| POST | `/api/events/{id}/registrations` | event exists and is `published`; a seat is free; this student has no live ticket — all checked **inside one DynamoDB transaction** | 201, 400, 401, 403, 404, 409 (`EVENT_FULL`, `ALREADY_REGISTERED`), 429 | Student |
+| POST | `/api/events/{id}/registrations` | event exists and is `published`; a seat is free; this student has no live ticket, all checked **inside one DynamoDB transaction** | 201, 400, 401, 403, 404, 409 (`EVENT_FULL`, `ALREADY_REGISTERED`), 429 | Student |
 | GET | `/api/registrations/me` | valid token; the user id comes from the token | 200, 401, 403 | Student |
 | DELETE | `/api/registrations/{id}` | the ticket must belong to the caller and still be active | 204, 400, 401, 403, 404, 409 | Owner (Student) |
 | GET | `/api/events/{id}/registrations` | the event must belong to the caller (Admins: any) | 200, 400, 401, 403, 404 | Owner (Organiser), Admin |
@@ -423,7 +423,7 @@ Written as `tests/mohamed.http` (45 cases, M1–M45) and run against the deploye
 | ID | Category | Scenario | Expected | Actual | Result | Evidence |
 |---|---|---|---|---|---|---|
 | S19 | Information leak | Public `GET /api/events/{id}` for a **draft** event | 404 `EVENT_NOT_FOUND`, byte-identical to an unknown id | 404 `EVENT_NOT_FOUND`, identical to M8 | Pass | M9, M8 |
-| S20 | Invalid input | `?sort=title;DROP TABLE` — a value not on the allow-list | 400 `VALIDATION_ERROR` | 400 `VALIDATION_ERROR` | Pass | M10 |
+| S20 | Invalid input | `?sort=title;DROP TABLE`: a value not on the allow-list | 400 `VALIDATION_ERROR` | 400 `VALIDATION_ERROR` | Pass | M10 |
 | S21 | Invalid input | `?category=../../etc/passwd` | 400 `VALIDATION_ERROR` | 400 `VALIDATION_ERROR` | Pass | M11 |
 | S22 | Invalid input | `?date=10-03-2027` (wrong format), `?limit=9999` (out of range) | 400 each | 400 both | Pass | M12, M13 |
 | S23 | Unauthenticated access | `POST /api/events/{id}/registrations` with no token | 401 `UNAUTHENTICATED` | 401 `UNAUTHENTICATED` | Pass | M14 |
@@ -431,20 +431,20 @@ Written as `tests/mohamed.http` (45 cases, M1–M45) and run against the deploye
 | S25 | Unauthorized role | An **Organiser** tries to register for an event | 403 `FORBIDDEN` | 403 `FORBIDDEN` | Pass | M16 |
 | S26 | Race / duplicate | The same student registers twice for one event | 409 `ALREADY_REGISTERED`; `registeredCount` rises by exactly 1 | 409 `ALREADY_REGISTERED`; count = 1 | Pass | M18, M19 |
 | S27 | Race / capacity | Students race for the last seat on a `capacity: 1` event, sequentially and then **four at the same instant** | exactly one 201, the rest 409 `EVENT_FULL`; `registeredCount` never exceeds `capacity` | 201 then 409 `EVENT_FULL`. Concurrent run: **1 x 201, 3 x 409, registeredCount = 1, seatsLeft = 0** | Pass | M20, M21, `tests/race-demo.sh` |
-| S28 | Ownership / access check | Student B deletes student A's ticket | 404 `REGISTRATION_NOT_FOUND` (**not** 403 — a 403 would confirm the ticket exists); A's ticket still active | 404 `REGISTRATION_NOT_FOUND`; ticket still `registered` | Pass | M24, M25 |
+| S28 | Ownership / access check | Student B deletes student A's ticket | 404 `REGISTRATION_NOT_FOUND` (**not** 403, because a 403 would confirm the ticket exists); A's ticket still active | 404 `REGISTRATION_NOT_FOUND`; ticket still `registered` | Pass | M24, M25 |
 | S29 | Unauthorized role | A Student calls the check-in endpoint | 403 `FORBIDDEN` | 403 `FORBIDDEN` | Pass | M26 |
 | S30 | Invalid input | Check-in with `"not-a-code"`, then with a well-formed but unknown code | 400 `VALIDATION_ERROR`, then 404 `TICKET_NOT_FOUND` | 400, then 404 `TICKET_NOT_FOUND` | Pass | M27, M28 |
 | S31 | Replay | The same ticket code is scanned twice | first 200, second 409 `ALREADY_CHECKED_IN` | 200 then 409 `ALREADY_CHECKED_IN` | Pass | M29, M30 |
 | S32 | Data exposure | A Student requests the attendee list of an event | 403 `FORBIDDEN` (otherwise anyone could harvest who attends what) | 403 `FORBIDDEN` | Pass | M32 |
-| S33 | Malicious upload | Poster upload whose bytes are `<script>alert(1)</script>` | 400 `VALIDATION_ERROR` — the type is read from the file's first bytes, so a `.png` name does not help | 400 `VALIDATION_ERROR` | Pass | M38 |
+| S33 | Malicious upload | Poster upload whose bytes are `<script>alert(1)</script>` | 400 `VALIDATION_ERROR`: the type is read from the file's first bytes, so a `.png` name does not help | 400 `VALIDATION_ERROR` | Pass | M38 |
 | S34 | Ownership / access check | A Student uploads a poster to somebody's event | 403 `FORBIDDEN` | 403 `FORBIDDEN` | Pass | M40 |
-| S35 | Data exposure | The posters bucket is reached directly without a signed link | refused — `BlockPublicAcls`/`RestrictPublicBuckets` are on and the only access is a 5-minute signed URL | 200 with `expiresIn: 300`; the bucket itself blocks public access | Pass | M41 |
+| S35 | Data exposure | The posters bucket is reached directly without a signed link | refused: `BlockPublicAcls`/`RestrictPublicBuckets` are on and the only access is a 5-minute signed URL | 200 with `expiresIn: 300`; the bucket itself blocks public access | Pass | M41 |
 | S36 | Invalid input | `POST /api/checkin` with `Content-Type: text/plain`, then with broken JSON | 415, then 400 | 415, then 400 | Pass | M42, M43 |
 
 **On S27.** Running two registrations one after the other only shows that the second one is refused, which a
 naive "read the count, then write" implementation would also pass. `tests/race-demo.sh` therefore starts four
 registrations in the background and waits on them together, so they reach DynamoDB at the same moment. The
-result was one `201` and three `409 EVENT_FULL`, with `registeredCount` finishing at exactly 1 — the seat
+result was one `201` and three `409 EVENT_FULL`, with `registeredCount` finishing at exactly 1: the seat
 cannot be sold twice because the capacity check is a `ConditionExpression` inside the same transaction that
 writes the ticket, not a separate read.
 
@@ -640,7 +640,7 @@ the S3 key built from the event id so `../` in a file name cannot escape; a priv
 only by 5-minute signed links; security headers (CSP, `nosniff`, `X-Frame-Options`, `no-store`) on the API;
 and an audit entry for every refusal as well as every success.
 
-**Tests:** `tests/mohamed.http`, 45 cases (M1–M45), of which 12 are security tests — rows S19 to S36 in
+**Tests:** `tests/mohamed.http`, 45 cases (M1–M45), of which 12 are security tests: rows S19 to S36 in
 section 12.
 
 **Integration:** my two Lambdas read the `events` table that Adam's S2a writes, and `registeredCount` is the

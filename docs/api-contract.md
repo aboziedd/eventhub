@@ -74,7 +74,7 @@ Until `backend/shared/` exists, public routes (no login) can be built and tested
 
 | Table | Written by | Read by |
 |---|---|---|
-| users, organiser-requests, login-attempts | identity | identity |
+| users, organiser-requests, login-attempts | identity | identity; email-sender reads users (email and name only) |
 | audit-logs | everyone (PutItem only) | identity (admin page) |
 | events | events-manage | events-catalogue, registrations |
 | events.registeredCount | registrations (seat counter only) | everyone |
