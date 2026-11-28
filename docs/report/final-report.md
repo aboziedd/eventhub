@@ -330,11 +330,13 @@ https://github.com/aboziedd/eventhub *(made public before submission)*
 
 ## 10. Demo video
 
-*[Link to the video (Google Drive or YouTube, "anyone with the link can view"), max 5 minutes, recorded after Mohamed's services are deployed.]*
+https://drive.google.com/file/d/14dCeBBneKF96u3ybaBmHEV6EAJAbR4q9/view?usp=sharing (4 min 26 s, captions,
+no sound; recorded on the deployed Floci stack with all five Lambdas, 28/11/2026)
 
-Planned order: end-to-end scenario first (sign up → organiser request → admin approves → organiser creates
-and publishes an event → student finds it and registers → email → check-in), then security scenarios (wrong
-role blocked, invalid input rejected, brute force blocked, monitoring alarm).
+Order: end-to-end scenario first (sign up → organiser request → admin approves → organiser creates and
+publishes an event → student finds it and registers → check-in, a wrong-format code and a used ticket refused →
+delete refused because of the registration), then security scenarios (a Student opening the Admin page gets
+403, password guessing blocked with 429 after 5 failures) and the CloudWatch alarm turning to ALARM.
 
 ## 11. Log and monitoring evidence
 
