@@ -450,17 +450,28 @@ writes the ticket, not a separate read.
 
 ## 13. Integrated testing
 
-*[To be completed when all services are deployed.]*
+All five Lambdas were deployed together on one Floci stack (Adam's PC, 28/11/2026) from the merged `main`
+branch, behind one API Gateway (`70a71e8aab`), and tested as one system.
 
-Main end-to-end workflow to test on the deployed app: sign up (S1) → request organiser role (S1) → admin
-approves (S1) → organiser creates and publishes an event (S2a) → student sees it in the catalogue (S2b) →
-student registers (S3) → confirmation email (S3 + Resend) → organiser sees the attendee list and checks the
-student in (S3) → organiser tries to delete the event (S2a, must be refused because of the registration).
+Main end-to-end workflow: sign up (S1) → request organiser role (S1) → admin approves (S1) → organiser
+creates and publishes an event (S2a) → student sees it in the catalogue (S2b) → student registers (S3) →
+confirmation email job (S3 → SQS → email-sender) → organiser sees the attendee list and checks the student
+in (S3) → organiser tries to delete the event (S2a, refused because of the registration).
 
-Already tested across S1 and S2a (deployed, in the browser): sign up → organiser request → admin approval →
-the user logs in again as Organiser → creates, publishes and edits an event (W8 to W15).
-Re-test needed: the S2a rules that depend on registrations (C17 to C19) were tested by simulating
-`registeredCount = 5`; they must be re-run with real registrations.
+| ID | Step (services involved) | Expected | Actual | Result |
+|---|---|---|---|---|
+| I1 | Sign up, organiser request, admin approval, log in again as Organiser (S1) | role becomes Organiser | as expected (W8 to W15) | Pass |
+| I2 | Organiser creates and publishes events (S2a) | 201, then 200 | 201, 200 | Pass |
+| I3 | Published events appear on the home page (S2a → S2b) | listed, with seats left | listed in the browser | Pass |
+| I4 | All 45 S2b and S3 API cases run against the shared API (S1 tokens, S2a events) | 45 pass | 45 pass, 0 fail | Pass |
+| I5 | Registration puts an email job on the queue, email-sender looks up the address in `eventhub-users` (S3 → SQS → email-sender) | message consumed, recipient found | `recipientResolved: true`; not sent because no Resend key is set; queue and DLQ both 0 | Pass |
+| I6 | Organiser deletes an event that has a registration (S2a + S3) | 409 | 409 | Pass |
+| I7 | Organiser cancels the event, then it is opened in the catalogue (S2a → S2b) | 404 | 404 | Pass |
+| I8 | Student registers for the cancelled event (S2a → S3) | 404 | 404 | Pass |
+| I9 | Metric filters exist on all five log groups (monitoring) | 5 log groups | 5 log groups | Pass |
+
+I6 replaces the earlier test that simulated `registeredCount = 5`: the seat counter was set by real
+registrations through the registrations Lambda.
 
 ## 14. Cost and resource statement
 
