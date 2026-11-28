@@ -325,7 +325,7 @@ https://github.com/aboziedd/eventhub *(made public before submission)*
 
 - `backend/<lambda>/` one folder per Lambda (`routes/` → `controllers/` → `services/`, `app.js`, `lambda.js`, `server.js`), `backend/shared/` code used by every Lambda
 - `frontend/` the website, `infra/` every AWS resource as scripts and IAM policy files, `tests/` REST Client files, `docs/` plan, API contract, deployment and test records, this report
-- Every step was built on its own branch and merged with a pull request (#1 to #9 so far), so each member's commits are traceable.
+- Every step was built on its own branch and merged with a pull request (#1 to #10), and Mohamed's S2b and S3 work was reviewed and merged the same way, so each member's commits are traceable.
 - No credentials: `.env` files are git-ignored, the JWT secret only exists in Secrets Manager, test passwords stay in a git-ignored local file. Every commit was checked for secrets before it was made.
 
 ## 10. Demo video
@@ -611,9 +611,9 @@ Also see Figures 1 to 5 (alarm, logs, audit log, unauthenticated request, form v
 
 **Owned components:** S2b Event Catalogue (`backend/events-catalogue`, Lambda `eventhub-events-catalogue`),
 S3 Registration & Ticketing (`backend/registrations`, Lambda `eventhub-registrations`) and the asynchronous
-email pipeline (`backend/email-sender`, Lambda `eventhub-email-sender` behind SQS). I also led the Floci
-infrastructure: the DynamoDB tables and seed data, the API Gateway routes for both of my Lambdas, the SQS
-queue and its dead-letter queue, and the posters bucket.
+email pipeline (`backend/email-sender`, Lambda `eventhub-email-sender` behind SQS). On the shared
+infrastructure I added the API Gateway routes for both of my Lambdas, the script that connects the SQS queue
+to the email Lambda (`setup-email-trigger.sh`), and the changes to the registrations and email-sender IAM policies (seat counter and recipient lookup).
 
 **Functions implemented:**
 - S2b: browse and search published events (keyword, category, date, sort, limit), event detail with seats

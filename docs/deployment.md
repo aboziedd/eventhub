@@ -250,3 +250,27 @@ Notes:
 - The first call is slow because Floci downloads the Node.js Lambda runtime once (cold start).
 - `{"message":"Not Found"}` comes from API Gateway (route not allowed, Lambda never ran).
   `{"error":{"code":"ROUTE_NOT_FOUND",...}}` would come from our own code.
+
+## Step 9: all five Lambdas together (28 Nov 2026)
+
+Mohamed's S2b and S3 merged into `main`, then deployed on the same Floci stack as S1 and S2a:
+
+```bash
+bash infra/update-policies.sh            # the registrations and email-sender policies changed
+for F in identity events-manage events-catalogue registrations email-sender; do
+  bash infra/deploy-lambda.sh $F
+done
+bash infra/setup-email-trigger.sh
+bash infra/api-gateway.sh                # 15 new routes added, the old ones untouched
+bash infra/deploy-frontend.sh
+bash infra/monitoring.sh                 # filters now on all 5 log groups
+```
+
+Results:
+- `bash tests/run-mohamed-tests.sh`: 45 passed, 0 failed, using tokens from S1 and events made by S2a.
+- Email pipeline: registration → `eventhub-email-queue` → `eventhub-email-sender`, recipient found in
+  `eventhub-users`, not sent because no Resend key is set. Queue 0, DLQ 0.
+- Delete an event that has a real registration → 409. Cancel it → 404 in the catalogue, 404 on register.
+- Home page shows the events created on the organiser pages.
+
+Full table: section 13 of the report (I1 to I9).
