@@ -22,6 +22,8 @@ Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub
 | `deploy-lambda.sh <folder>` | Installs, zips and deploys one `backend/<folder>` as a Lambda (create or update) |
 | `api-gateway.sh` | Creates the HTTP API, its routes (listed inside the script), the `$default` stage and the invoke permissions |
 | `deploy-frontend.sh` | Uploads `frontend/` to the `eventhub-web` bucket with the current API address. Site: http://localhost:4566/eventhub-web/index.html |
+| `setup-email-trigger.sh` | Connects `eventhub-email-queue` to the `eventhub-email-sender` Lambda (Lab 08 pattern) |
+| `deploy-mohamed.sh` | Deploys the three S2b/S3 Lambdas, the email trigger and the routes in one go |
 | `api-vars.sh` | `source` it to get `$API_ID` and `$API_URL` (like `lab7-vars.sh` in Lab 07) |
 | `iam/trust-policy.json` | WHO may use the roles: only the Lambda service |
 | `iam/<function>-policy.json` | WHAT each Lambda may do (least privilege) |
@@ -32,9 +34,11 @@ Same idea as `infra/setup-all.sh` in the Lab 07 project, but for all of EventHub
 docker compose -f infra/floci/docker-compose.yml up -d   # 1. start Floci
 bash infra/setup-all.sh                                   # 2. build everything
 bash infra/check.sh                                       # 3. see what exists
-bash infra/deploy-lambda.sh identity                      # 4. deploy a Lambda (repeat per folder)
-bash infra/api-gateway.sh                                 # 5. publish the routes in routes.txt
-source infra/api-vars.sh                                  # 6. get the API address
+bash infra/deploy-lambda.sh identity                      # 4. deploy a Lambda (repeat for all 5 folders)
+bash infra/setup-email-trigger.sh                         # 5. connect the email queue to email-sender
+bash infra/api-gateway.sh                                 # 6. publish all routes
+bash infra/deploy-frontend.sh                             # 7. upload the website
+source infra/api-vars.sh                                  # 8. get the API address
 ```
 
 The API address on Floci is `http://<API_ID>.execute-api.localhost.floci.io:4566` (Lab 07 Part 3).

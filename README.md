@@ -54,13 +54,21 @@ bash infra/setup-all.sh                                   # create tables, secre
 bash infra/check.sh                                       # list what exists
 ```
 
-Then deploy the API:
+Then deploy the five Lambdas, the API and the website:
 
 ```bash
-bash infra/deploy-lambda.sh identity    # zip + deploy a Lambda
-bash infra/api-gateway.sh               # routes from infra/routes.txt
+for F in identity events-manage events-catalogue registrations email-sender; do
+  bash infra/deploy-lambda.sh $F        # zip + deploy one Lambda
+done
+bash infra/setup-email-trigger.sh       # connect the email queue to eventhub-email-sender
+bash infra/api-gateway.sh               # HTTP API, all routes, $default stage
+bash infra/deploy-frontend.sh           # website on S3 with the current API address
+bash infra/create-admin.sh              # first Admin account (password typed hidden)
+bash infra/monitoring.sh                # metric filters + alarm (after each Lambda has run once)
 source infra/api-vars.sh                # prints API_URL
 curl $API_URL/api/health                # {"status":"ok",...,"runtime":"lambda"}
 ```
+
+Website: http://localhost:4566/eventhub-web/index.html
 
 More detail in [infra/README.md](infra/README.md). Test results are recorded in [docs/deployment.md](docs/deployment.md).
