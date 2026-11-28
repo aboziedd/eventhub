@@ -1,12 +1,6 @@
 // Puts a "send the confirmation email" job on the SQS queue.
-// The registration itself must never fail because the email system is down,
-// so every error here is logged and swallowed (see controllers/registrations.js).
-//
-// The message deliberately carries NO email address. The email-sender Lambda looks the
-// recipient up itself, so an address never travels through the browser or the queue.
-// It does carry the event's display fields, because this Lambda has already read the
-// event and the email-sender's IAM role may read eventhub-users and nothing else
-// (infra/iam/email-sender-policy.json).
+// Errors are logged and ignored, so a registration never fails because of the email.
+// The message has no email address: the email-sender Lambda looks it up itself.
 const { SQSClient, SendMessageCommand } = require('@aws-sdk/client-sqs');
 
 const sqs = new SQSClient({});

@@ -1,7 +1,4 @@
-// S3 Registration & Ticketing: the Express app (middleware + routes).
-// It does NOT start a server. Two files use it, same as backend/identity:
-//   server.js  -> runs it on your PC (npm run dev)
-//   lambda.js  -> runs it on Lambda (eventhub-registrations)
+// S3 Registration & Ticketing: the Express app. server.js runs it on the PC, lambda.js on Lambda.
 require('dotenv').config({ quiet: true });
 
 const express = require('express');
@@ -17,8 +14,7 @@ app.disable('x-powered-by');
 // Log every request with its status code (JSON, used by the CloudWatch metric filters)
 app.use(requestLogger);
 
-// This API only ever answers JSON, and never inside a frame. These headers cost nothing
-// and close off clickjacking and content-type sniffing even if a browser is pointed here.
+// Extra security headers: answers are JSON only, never shown in a frame, never cached.
 app.use((req, res, next) => {
   res.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
   res.set('X-Content-Type-Options', 'nosniff');
@@ -40,7 +36,7 @@ app.use(requireJson);
 app.use(express.json({ limit: '10kb' }));
 app.use(parseLambdaBody);   // needed on Lambda only, see shared/http.js
 
-// Health check: proves the deployment works without touching the database.
+// Health check (does not touch the database)
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
@@ -50,7 +46,7 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// S3 routes (the router owns the full paths, because they live under two prefixes)
+// S3 routes (they start with /api/events and /api/registrations)
 app.use('/api', registrationRoutes);
 
 // Route not found

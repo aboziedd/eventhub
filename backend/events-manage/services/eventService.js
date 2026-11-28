@@ -42,21 +42,22 @@ async function createEvent(organiserId, fields) {
 
 // Change some fields. Returns the updated event, or null if it no longer exists.
 async function updateEvent(id, changes) {
-  const names = { '#updatedAt': 'updatedAt' };
-  const values = { ':now': new Date().toISOString() };
-  const parts = ['#updatedAt = :now'];
-
-  Object.entries(changes).forEach(([field, value], i) => {
-    names[`#f${i}`] = field;
-    values[`:v${i}`] = value;
-    parts.push(`#f${i} = :v${i}`);
-  });
+  // Builds "SET updatedAt = :updatedAt, #title = :title, ..." from the fields we were given.
+  // The # is needed because some field names (status, capacity) are reserved words in DynamoDB.
+  let expression = 'SET updatedAt = :updatedAt';
+  const names = {};
+  const values = { ':updatedAt': new Date().toISOString() };
+  for (const field of Object.keys(changes)) {
+    expression += `, #${field} = :${field}`;
+    names[`#${field}`] = field;
+    values[`:${field}`] = changes[field];
+  }
 
   try {
     const result = await db.send(new UpdateCommand({
       TableName: TABLE,
       Key: { id },
-      UpdateExpression: `SET ${parts.join(', ')}`,
+      UpdateExpression: expression,
       ConditionExpression: 'attribute_exists(id)',
       ExpressionAttributeNames: names,
       ExpressionAttributeValues: values,

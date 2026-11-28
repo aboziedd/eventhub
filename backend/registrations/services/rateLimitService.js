@@ -1,13 +1,6 @@
-// A small brake on the two routes that could be hammered: registering and checking in.
-// Kept as a service, like Adam's loginAttemptService in backend/identity.
-//
-// Honest limitation: the counter lives in this Lambda container's memory, so it only
-// slows an attacker down per warm container, not across the whole account. The strong
-// protections are elsewhere and are NOT rate limits: a second registration is refused by
-// the DynamoDB condition, and a ticket code is 31^10 (about 8x10^14) combinations, so
-// guessing one is not realistic. A shared counter would need its own DynamoDB table, and
-// this Lambda's IAM policy deliberately does not grant one
-// (infra/iam/registrations-policy.json).
+// A simple limit on registering and checking in (per user, per minute).
+// The counter is kept in this Lambda's memory, so it only counts inside one running copy.
+// Duplicate registrations and guessed ticket codes are stopped by DynamoDB and the long codes.
 const buckets = new Map();
 
 function rateLimit(name, max, windowSeconds) {

@@ -1,7 +1,5 @@
 // Registrations in REGISTRATIONS_TABLE (eventhub-registrations).
-// This Lambda is the only one allowed to create and change registrations, and the
-// only one allowed to move events.registeredCount
-// (see docs/api-contract.md and infra/iam/registrations-policy.json).
+// This is the only Lambda that changes registrations and events.registeredCount.
 const { createHash, randomInt } = require('crypto');
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const {
@@ -12,22 +10,13 @@ const TABLE = process.env.REGISTRATIONS_TABLE;
 const EVENTS_TABLE = process.env.EVENTS_TABLE;
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
-// The table key is "id" (see infra/setup-all.sh), so a random id would let the same
-// student register twice. Instead the id is DERIVED from the event and the user, the
-// same way a UUIDv5 is: one pair of ids always gives the same UUID. A second
-// registration therefore collides with the first, and "attribute_not_exists(id)"
-// rejects it inside DynamoDB - no read-then-write race, no duplicate row.
+// The same event + student always gives the same id, so a second registration
+// hits the first one and DynamoDB refuses it (no duplicate rows).
 function registrationId(eventId, userId) {
-  const hash = createHash('sha1').update(`eventhub:registration:${eventId}:${userId}`).digest();
-  const bytes = Buffer.from(hash.subarray(0, 16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;   // version 5
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;   // RFC 4122 variant
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return createHash('sha256').update(`${eventId}#${userId}`).digest('hex').slice(0, 32);
 }
 
-// Ticket codes are random, not sequential, so one ticket never reveals another.
-// I, L, O, 0 and 1 are left out so a code read off a phone screen is unambiguous.
+// Random ticket code like ABCDE-23456. I, L, O, 0 and 1 are left out because they look alike.
 function newTicketCode() {
   const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let code = '';
@@ -45,13 +34,9 @@ async function findById(id) {
   return result.Item || null;
 }
 
-/**
- * Register a student for an event.
- * Capacity and "no duplicates" are enforced together in ONE DynamoDB transaction,
- * so two students clicking Register on the last seat cannot both succeed.
- * @returns {{ok: true, registration: object} | {ok: false, reason: string}}
- *   reason: EVENT_NOT_FOUND | EVENT_NOT_PUBLISHED | EVENT_FULL | ALREADY_REGISTERED
- */
+// Register a student. The ticket and the seat are saved in one transaction,
+// so two students cannot both take the last seat.
+// Returns { ok: true, registration } or { ok: false, reason }.
 async function register(eventId, userId) {
   const event = await findEvent(eventId);
   if (!event) return { ok: false, reason: 'EVENT_NOT_FOUND' };
@@ -73,8 +58,7 @@ async function register(eventId, userId) {
     await db.send(new TransactWriteCommand({
       TransactItems: [
         {
-          // (a) create the ticket, unless this student already has a live one.
-          // A cancelled row may be replaced, so somebody who changes their mind can come back.
+          // 1. Save the ticket, unless the student already has one (a cancelled one can be replaced)
           Put: {
             TableName: TABLE,
             Item: registration,
@@ -84,8 +68,7 @@ async function register(eventId, userId) {
           }
         },
         {
-          // (b) take a seat, only if one is left. Atomic: no read-then-write gap.
-          // "capacity" and "status" are reserved words in DynamoDB, so both are aliased.
+          // 2. Take a seat, only if one is left (capacity and status are reserved words, hence the #)
           Update: {
             TableName: EVENTS_TABLE,
             Key: { id: eventId },
@@ -100,7 +83,7 @@ async function register(eventId, userId) {
     return { ok: true, registration };
   } catch (error) {
     if (error.name === 'TransactionCanceledException') {
-      // CancellationReasons lines up with TransactItems, so we can tell the two apart
+      // The reasons come back in the same order as the two steps above
       const [ticket, seat] = error.CancellationReasons || [];
       if (ticket && ticket.Code === 'ConditionalCheckFailed') {
         return { ok: false, reason: 'ALREADY_REGISTERED' };
@@ -113,11 +96,10 @@ async function register(eventId, userId) {
   }
 }
 
-/** Cancel a registration and give the seat back, in one transaction. */
+// Cancel a ticket and give the seat back, in one transaction.
 async function cancel(id, userId) {
   const existing = await findById(id);
   if (!existing) return { ok: false, reason: 'NOT_FOUND' };
-  // Ownership is checked here, not in the URL: the row must belong to the caller.
   if (existing.userId !== userId) return { ok: false, reason: 'NOT_OWNER' };
   if (existing.status !== 'registered') return { ok: false, reason: 'NOT_ACTIVE' };
 
@@ -185,7 +167,7 @@ async function findByTicketCode(ticketCode) {
   return (result.Items && result.Items[0]) || null;
 }
 
-/** Check a ticket in. A ticket works exactly once: the condition enforces it. */
+// Check a ticket in. The condition makes sure a ticket works only once.
 async function checkIn(id) {
   try {
     const result = await db.send(new UpdateCommand({

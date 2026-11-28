@@ -1,6 +1,5 @@
 // S2b Event Catalogue: the public, read-only view of events.
-// This Lambda may READ eventhub-events and write exactly one field on it, posterKey
-// (see docs/api-contract.md and infra/iam/events-catalogue-policy.json).
+// The only field this Lambda writes on an event is posterKey.
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const {
   DynamoDBDocumentClient, GetCommand, ScanCommand, UpdateCommand
@@ -10,8 +9,7 @@ const EVENTS_TABLE = process.env.EVENTS_TABLE;
 const CATEGORIES_TABLE = process.env.CATEGORIES_TABLE;
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
-// What the public is allowed to see. Built field by field (an allow-list), so an
-// internal column added to the table later is never exposed by accident.
+// The event fields the public may see (listed one by one, so nothing else leaks).
 function publicView(event) {
   return {
     id: event.id,
@@ -29,7 +27,7 @@ function publicView(event) {
   };
 }
 
-/** One event, but only if it is published. Drafts are invisible here. */
+// One event, only if it is published
 async function findPublished(id) {
   const result = await db.send(new GetCommand({ TableName: EVENTS_TABLE, Key: { id } }));
   const event = result.Item;
@@ -37,18 +35,14 @@ async function findPublished(id) {
   return event;
 }
 
-/** The raw item, used by the poster upload to check who owns the event. */
+// The full event, used to check who owns it before a poster upload
 async function findAny(id) {
   const result = await db.send(new GetCommand({ TableName: EVENTS_TABLE, Key: { id } }));
   return result.Item || null;
 }
 
-/**
- * Browse and search published events.
- * The filter runs inside DynamoDB (FilterExpression) rather than in Node, so unpublished
- * events never leave the database. Values are passed as parameters, never glued into the
- * expression string, so a crafted search term cannot change the query.
- */
+// Search published events. DynamoDB does the filtering, and the search values are
+// passed as parameters, so a search term cannot change the query.
 async function search({ q, categoryId, date, sort = 'date', limit = 20 }) {
   const names = { '#s': 'status' };
   const values = { ':published': 'published' };
@@ -75,8 +69,8 @@ async function search({ q, categoryId, date, sort = 'date', limit = 20 }) {
 
   let events = result.Items || [];
 
-  // Keyword match on title and description. Done here because DynamoDB has no
-  // case-insensitive "contains"; the set is already filtered to published events.
+  // Keyword search on title and description, done in Node because DynamoDB has no
+  // case-insensitive "contains"
   if (q) {
     const needle = q.toLowerCase();
     events = events.filter((event) =>
@@ -104,7 +98,7 @@ async function categoryExists(id) {
   return Boolean(result.Item);
 }
 
-/** Record the poster's S3 key on the event. The only write this Lambda is allowed. */
+// Save the poster's S3 key on the event
 async function setPosterKey(id, posterKey) {
   const result = await db.send(new UpdateCommand({
     TableName: EVENTS_TABLE,

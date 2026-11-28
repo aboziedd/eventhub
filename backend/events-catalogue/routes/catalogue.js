@@ -1,5 +1,4 @@
-// S2b routes. Browsing is public on purpose: a student must be able to see what is on
-// before signing up. Writing a poster needs a login and the right role.
+// S2b routes. Browsing is public; uploading a poster needs a login and the right role.
 const express = require('express');
 const { requireAuth, requireRole } = require('../shared/auth');
 const controller = require('../controllers/catalogue');

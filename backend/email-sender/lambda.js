@@ -1,10 +1,5 @@
-// The email-sender Lambda (eventhub-email-sender). Handler: lambda.handler, so the shared
-// infra/deploy-lambda.sh script deploys it exactly like the others.
-// It is NOT behind API Gateway: SQS calls it with a batch of jobs that the registrations
-// Lambda queued. Sending is separated from registering on purpose - if Resend is slow or
-// down, the student's registration has already succeeded and the job simply waits on the
-// queue. After 3 failed attempts a job moves to the dead-letter queue instead of looping
-// for ever (infra/sqs/email-queue-attributes.json).
+// The email-sender Lambda (eventhub-email-sender). SQS starts it with the jobs the
+// registrations Lambda queued. After 3 failures a job goes to the dead-letter queue.
 const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, GetCommand } = require('@aws-sdk/lib-dynamodb');
@@ -27,19 +22,15 @@ async function getApiKey() {
   return cachedApiKey;
 }
 
-// Everything that goes into the email is escaped, so a mischievous event title
-// cannot inject markup into the message we send out.
+// Escape every value put into the email, so an event title cannot add HTML to it
 function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
   ));
 }
 
-// The recipient is looked up here, never taken from the queue message or the browser.
-// ProjectionExpression asks for the address and the display name ONLY, so the password
-// hash is never read into this Lambda - and the IAM role is capped at the same three
-// attributes (infra/iam/email-sender-policy.json).
-// "name" is a reserved word in DynamoDB, hence the #n alias.
+// Look up the student's email and name only (never the password hash).
+// "name" is a reserved word in DynamoDB, hence #n.
 async function findRecipient(userId) {
   try {
     const result = await db.send(new GetCommand({
@@ -50,7 +41,7 @@ async function findRecipient(userId) {
     }));
     return result.Item || null;
   } catch (error) {
-    // A missing read permission must not spin the queue: log it and let the caller skip
+    // No read permission: log it and skip this message
     console.error(JSON.stringify({ type: 'lookup-failed', table: USERS_TABLE, error: error.name }));
     return null;
   }
@@ -60,14 +51,12 @@ async function sendOne(job, apiKey, live) {
   const user = await findRecipient(job.userId);
 
   if (!user || !user.email) {
-    // Nothing to send to. Returning normally means this message is DELETED rather than
-    // retried: a user who no longer exists will never start existing, so retrying until
-    // the message reaches the dead-letter queue would only make noise.
+    // The user no longer exists: returning normally deletes the message instead of retrying it
     console.warn(JSON.stringify({ type: 'email.skipped', reason: 'no_recipient', userId: job.userId }));
     return;
   }
 
-  // The event's details travel in the message: this Lambda may read eventhub-users only.
+  // The event details come in the message, because this Lambda may only read eventhub-users
   const title = job.eventTitle || 'your event';
   const subject = `Your EventHub ticket: ${title}`;
   const where = job.eventVenue && job.eventStartsAt
@@ -80,9 +69,8 @@ async function sendOne(job, apiKey, live) {
     ${where}
     <p>See you there,<br>EventHub</p>`;
 
-  // No real key configured yet (setup-all.sh seeds the placeholder "NOT-SET").
-  // The recipient has still been resolved above, so the whole chain is proved except the
-  // final HTTPS call. The address itself is never logged.
+  // No real Resend key yet (setup-all.sh stores "NOT-SET"), so log instead of sending.
+  // The email address itself is never logged.
   if (!live) {
     console.log(JSON.stringify({
       type: 'email.skipped', reason: 'no_api_key',
@@ -98,11 +86,8 @@ async function sendOne(job, apiKey, live) {
   });
 
   if (!response.ok) {
-    // 401/403 means the API key is wrong or revoked. That will not fix itself, so
-    // retrying three times and filling the dead-letter queue achieves nothing: log it
-    // loudly and drop the message. Everything else (429, 5xx, a timeout) is worth a
-    // retry, so it is thrown and SQS redelivers it.
-    // The response body may carry the provider's own detail, so only the status is logged.
+    // 401/403: the API key is wrong and retrying will not fix it, so log and drop the message.
+    // Other errors (429, 5xx, timeout) are thrown so SQS tries again. Only the status is logged.
     if (response.status === 401 || response.status === 403) {
       console.error(JSON.stringify({
         type: 'email.failed', reason: 'bad_api_key', status: response.status,

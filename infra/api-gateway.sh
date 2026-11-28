@@ -13,16 +13,16 @@ if [ -z "$API_ID" ]; then
 fi
 echo "  API_ID=$API_ID"
 
-# Connect the API to one Lambda function (an "integration"). Reuses it if it already exists.
+# An "integration" links the API to one Lambda. This looks for the one we made before
+# (by the Lambda's ARN) and only creates it the first time, so re-running makes no duplicates.
 connect() {
-  local URI=arn:aws:lambda:us-east-1:000000000000:function:$1
-  local ID
+  FN_ARN=arn:aws:lambda:us-east-1:000000000000:function:$1
   ID=$(aws apigatewayv2 get-integrations --api-id $API_ID \
-    --query "Items[?IntegrationUri=='$URI'].IntegrationId | [0]" --output text)
-  if [ "$ID" = "None" ] || [ -z "$ID" ]; then
+    --query "Items[?IntegrationUri=='$FN_ARN'].IntegrationId | [0]" --output text)
+  if [ "$ID" = "None" ]; then
     ID=$(aws apigatewayv2 create-integration --api-id $API_ID \
       --integration-type AWS_PROXY --payload-format-version 2.0 \
-      --integration-uri $URI --query IntegrationId --output text)
+      --integration-uri $FN_ARN --query IntegrationId --output text)
   fi
   echo $ID
 }

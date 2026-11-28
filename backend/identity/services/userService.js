@@ -44,22 +44,22 @@ async function createUser({ name, email, passwordHash }) {
 // Change some fields of one user, e.g. { name } or { role } or { status } or { passwordHash }.
 // Returns the updated user, or null if the user does not exist.
 async function updateUser(id, changes) {
+  // Builds "SET updatedAt = :updatedAt, #name = :name, ..." from the fields we were given.
+  // The # is needed because name, role and status are reserved words in DynamoDB.
+  let expression = 'SET updatedAt = :updatedAt';
   const names = {};
-  const values = { ':now': new Date().toISOString() };
-  const parts = ['#updatedAt = :now'];
-  names['#updatedAt'] = 'updatedAt';
-
-  Object.entries(changes).forEach(([field, value], i) => {
-    names[`#f${i}`] = field;          // #f0 = "name", #f1 = "status"... (some are reserved words)
-    values[`:v${i}`] = value;
-    parts.push(`#f${i} = :v${i}`);
-  });
+  const values = { ':updatedAt': new Date().toISOString() };
+  for (const field of Object.keys(changes)) {
+    expression += `, #${field} = :${field}`;
+    names[`#${field}`] = field;
+    values[`:${field}`] = changes[field];
+  }
 
   try {
     const result = await db.send(new UpdateCommand({
       TableName: TABLE,
       Key: { id },
-      UpdateExpression: `SET ${parts.join(', ')}`,
+      UpdateExpression: expression,
       ConditionExpression: 'attribute_exists(id)',   // only update users that exist
       ExpressionAttributeNames: names,
       ExpressionAttributeValues: values,

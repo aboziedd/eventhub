@@ -1,7 +1,5 @@
-// Event posters in the private S3 bucket POSTERS_BUCKET (eventhub-posters).
-// The bucket blocks all public access (infra/setup-all.sh), so nothing is served from S3
-// directly: a poster is read through a presigned link that this Lambda signs and that
-// expires. That way an poster URL cannot be shared or guessed indefinitely.
+// Event posters in the private S3 bucket (eventhub-posters).
+// Nothing is public: a browser gets a signed link that expires after 5 minutes.
 const { S3Client, PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 
@@ -11,10 +9,8 @@ const s3 = new S3Client({ forcePathStyle: true });
 const MAX_BYTES = 2 * 1024 * 1024;   // 2 MB
 const LINK_SECONDS = 300;            // a poster link is valid for 5 minutes
 
-// The real file type is read from the first bytes of the file, NOT from the name or from
-// the Content-Type the caller claims: both of those are supplied by the client and can lie.
-// Anything that is not a real PNG or JPEG is refused, so a script cannot be uploaded as
-// "poster.png" and later served back to a browser.
+// The file type is read from the first bytes of the file, because the name and the
+// Content-Type come from the user. Only real PNG and JPEG files are accepted.
 function sniffImageType(buffer) {
   if (buffer.length >= 8
     && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47
@@ -27,11 +23,7 @@ function sniffImageType(buffer) {
   return null;
 }
 
-/**
- * Store a poster for one event.
- * @returns {{ok: true, posterKey: string} | {ok: false, reason: string}}
- *   reason: NOT_BASE64 | TOO_LARGE | NOT_AN_IMAGE
- */
+// Save a poster for one event. Returns { ok: true, posterKey } or { ok: false, reason }.
 async function upload(eventId, dataBase64) {
   let buffer;
   try {
@@ -45,8 +37,7 @@ async function upload(eventId, dataBase64) {
   const kind = sniffImageType(buffer);
   if (!kind) return { ok: false, reason: 'NOT_AN_IMAGE' };
 
-  // The key is built from the event id, never from the file name the caller sent,
-  // so "../" in a file name cannot write outside this event's folder.
+  // The S3 key is built from the event id, never from the file name
   const posterKey = `events/${eventId}/poster.${kind.extension}`;
 
   await s3.send(new PutObjectCommand({
@@ -61,7 +52,7 @@ async function upload(eventId, dataBase64) {
   return { ok: true, posterKey, bytes: buffer.length, contentType: kind.contentType };
 }
 
-/** A short-lived link a browser can use to show the poster. */
+// A short-lived link a browser can use to show the poster
 async function linkFor(posterKey) {
   return getSignedUrl(s3, new GetObjectCommand({ Bucket: BUCKET, Key: posterKey }),
     { expiresIn: LINK_SECONDS });
