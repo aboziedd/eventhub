@@ -33,7 +33,12 @@ if aws lambda get-function --function-name "$FN" > /dev/null 2>&1; then
   aws lambda update-function-code --function-name "$FN" \
     --zip-file "fileb://backend/$FOLDER/lambda.zip" > /dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
+  # --handler is set here as well as on create. Without it, a function created by an
+  # earlier version of the project keeps its old handler for ever: the code is replaced
+  # but Lambda still looks for the file the old build used, and every invocation dies
+  # with Runtime.ImportModuleError. That is silent, because the deploy itself succeeds.
   aws lambda update-function-configuration --function-name "$FN" \
+    --handler lambda.handler --runtime nodejs24.x \
     --environment "$ENV_VARS" > /dev/null
   aws lambda wait function-updated-v2 --function-name "$FN"
   echo "  updated $FN"
