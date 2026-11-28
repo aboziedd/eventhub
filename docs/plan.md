@@ -1,8 +1,7 @@
-# EventHub – Final Phase plan (team of 2)
+# EventHub – Final Phase plan
 
-Malak did not respond, so her S2 Event Management service and her shared tasks are split between
-Adam and Mohamed. The app still has **3 services**, as the brief requires. *(To do: confirm this split
-with Dr. Nayera by email.)*
+S2 Event Management is built as two parts: S2a (organiser side, Adam) and S2b (public catalogue,
+Mohamed). The app still has **3 services**, as the brief requires.
 
 ## Deployment decision
 
