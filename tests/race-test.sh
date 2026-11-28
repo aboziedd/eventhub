@@ -18,7 +18,8 @@ shift 2
 TOKENS=("$@")
 [ ${#TOKENS[@]} -lt 2 ] && { echo "Need at least two student tokens"; exit 1; }
 
-TMP=$(mktemp -d)
+TMP=.race-tmp
+mkdir -p "$TMP"
 echo "Firing ${#TOKENS[@]} registrations at event $EVENT at the same moment..."
 
 # All requests are started in the background before any of them is waited on,

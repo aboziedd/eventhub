@@ -90,7 +90,7 @@ Authorization: Bearer {{organiserToken}}
 {
   "title": "Cloud Security Evening",
   "description": "Talks on IAM, least privilege and incident response.",
-  "categoryId": "seminar",
+  "categoryId": "talk",
   "venue": "Main Hall",
   "startsAt": "2027-03-10T17:00:00.000Z",
   "endsAt": "2027-03-10T20:00:00.000Z",
@@ -141,7 +141,7 @@ GET {{baseUrl}}/api/categories
 GET {{baseUrl}}/api/events?q=security
 
 ### M4 Filter by category -> 200
-GET {{baseUrl}}/api/events?category=seminar
+GET {{baseUrl}}/api/events?category=talk
 
 ### M5 Filter by date -> 200
 GET {{baseUrl}}/api/events?date=2027-03-10
@@ -379,5 +379,5 @@ Authorization: Bearer {{organiserToken}}
 ### M44 Route that is not declared in API Gateway -> {"message":"Not Found"} (no "error" key)
 GET {{baseUrl}}/api/not-a-real-route
 
-### M45 Health check of the catalogue Lambda -> 200, service "events-catalogue"
+### M45 Shared health check -> 200 (this route belongs to eventhub-identity)
 GET {{baseUrl}}/api/health
