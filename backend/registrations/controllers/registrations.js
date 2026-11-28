@@ -1,5 +1,4 @@
-// S3 Registration & Ticketing: turns HTTP requests into service calls and
-// the answers into the shapes agreed in docs/api-contract.md.
+// S3 Registration & Ticketing: request handling for tickets and check-in.
 const service = require('../services/registrationService');
 const emailQueue = require('../services/emailQueueService');
 const { writeAudit } = require('../shared/audit');
@@ -12,8 +11,7 @@ function fail(res, status, code, message) {
   return res.status(status).json({ error: { code, message } });
 }
 
-// What a student is allowed to see about their own ticket.
-// Built field by field so a new column in the table is never leaked by accident.
+// The ticket fields a student may see (listed one by one, so nothing else leaks).
 function ticketView(registration, event) {
   return {
     id: registration.id,
@@ -26,7 +24,7 @@ function ticketView(registration, event) {
   };
 }
 
-/** POST /api/events/:id/registrations  (Student) */
+// POST /api/events/:id/registrations  (Student)
 async function register(req, res, next) {
   try {
     const eventId = req.params.id;
@@ -37,7 +35,7 @@ async function register(req, res, next) {
     if (!result.ok) {
       const answers = {
         EVENT_NOT_FOUND: [404, 'EVENT_NOT_FOUND', 'Event not found.'],
-        // A draft or cancelled event must not be distinguishable from one that does not exist
+        // A draft or cancelled event answers like an event that does not exist
         EVENT_NOT_PUBLISHED: [404, 'EVENT_NOT_FOUND', 'Event not found.'],
         EVENT_FULL: [409, 'EVENT_FULL', 'This event is fully booked.'],
         ALREADY_REGISTERED: [409, 'ALREADY_REGISTERED', 'You are already registered for this event.']
@@ -57,9 +55,8 @@ async function register(req, res, next) {
 
     const event = await service.findEvent(eventId);
 
-    // Queued, not sent here: a slow or broken email provider must not make the
-    // student's registration fail. The email-sender Lambda picks the job up.
-    // No email address goes into the message - the sender looks the recipient up itself.
+    // The email is sent later by the email-sender Lambda (through SQS), so a slow email
+    // service cannot make the registration fail. The message has no email address.
     await emailQueue.queueConfirmation({
       userId: req.user.id,
       eventId,
@@ -73,7 +70,7 @@ async function register(req, res, next) {
   }
 }
 
-/** GET /api/registrations/me  (Student) */
+// GET /api/registrations/me  (Student)
 async function myTickets(req, res, next) {
   try {
     const registrations = await service.listByUser(req.user.id);
@@ -87,7 +84,7 @@ async function myTickets(req, res, next) {
   }
 }
 
-/** DELETE /api/registrations/:id  (Student, own ticket only) */
+// DELETE /api/registrations/:id  (Student, own ticket only)
 async function cancel(req, res, next) {
   try {
     const id = req.params.id;
@@ -97,8 +94,7 @@ async function cancel(req, res, next) {
 
     if (!result.ok) {
       if (result.reason === 'NOT_OWNER') {
-        // 404, not 403: a student must not learn that someone else's ticket exists
-        // (docs/api-contract.md, status code 404).
+        // 404 instead of 403, so a student cannot learn that someone else's ticket exists
         await writeAudit({
           action: 'CANCEL_DENIED_NOT_OWNER', actorId: req.user.id, targetType: 'registration',
           targetId: id, ip: clientIp(req), details: {}
@@ -121,7 +117,7 @@ async function cancel(req, res, next) {
   }
 }
 
-/** GET /api/events/:id/registrations  (Organiser of that event, or Admin) */
+// GET /api/events/:id/registrations  (Organiser of that event, or Admin)
 async function attendees(req, res, next) {
   try {
     const eventId = req.params.id;
@@ -154,7 +150,7 @@ async function attendees(req, res, next) {
   }
 }
 
-/** POST /api/checkin  { ticketCode }  (Organiser of that event, or Admin) */
+// POST /api/checkin  { ticketCode }  (Organiser of that event, or Admin)
 async function checkIn(req, res, next) {
   try {
     const ticketCode = typeof req.body.ticketCode === 'string'
@@ -184,8 +180,7 @@ async function checkIn(req, res, next) {
 
     const result = await service.checkIn(registration.id);
     if (!result.ok) {
-      // A ticket works exactly once: a second scan is refused, so one ticket
-      // cannot be passed around and reused at the door.
+      // A ticket works only once
       return fail(res, 409, 'ALREADY_CHECKED_IN', 'This ticket has already been used.');
     }
 

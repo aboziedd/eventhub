@@ -4,8 +4,7 @@ const posters = require('../services/posterService');
 const { writeAudit } = require('../shared/audit');
 const { clientIp } = require('../shared/http');
 
-// Every input is checked against an allow-list before it reaches the database.
-// Anything that does not match is rejected with 400 - the query is never "repaired".
+// Every input is checked against an allow-list; anything else gets 400.
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SORTS = ['date', 'title', 'seats'];
@@ -16,7 +15,7 @@ function fail(res, status, code, message) {
   return res.status(status).json({ error: { code, message } });
 }
 
-/** GET /api/events?q=&category=&date=&sort=&limit=   (public, no login) */
+// GET /api/events?q=&category=&date=&sort=&limit=   (public, no login)
 async function list(req, res, next) {
   try {
     const { q, category, date, sort, limit } = req.query;
@@ -54,14 +53,13 @@ async function list(req, res, next) {
   }
 }
 
-/** GET /api/events/:id   (public, published events only) */
+// GET /api/events/:id   (public, published events only)
 async function detail(req, res, next) {
   try {
     if (!ID.test(req.params.id)) return fail(res, 400, 'VALIDATION_ERROR', 'Invalid event id.');
 
     const event = await service.findPublished(req.params.id);
-    // A draft gives exactly the same answer as an id that does not exist, so the
-    // catalogue cannot be used to discover unpublished events.
+    // A draft answers like an id that does not exist, so drafts cannot be found
     if (!event) return fail(res, 404, 'EVENT_NOT_FOUND', 'Event not found.');
 
     return res.status(200).json(service.publicView(event));
@@ -70,7 +68,7 @@ async function detail(req, res, next) {
   }
 }
 
-/** GET /api/categories   (public) */
+// GET /api/categories   (public)
 async function categories(req, res, next) {
   try {
     return res.status(200).json(await service.listCategories());
@@ -79,7 +77,7 @@ async function categories(req, res, next) {
   }
 }
 
-/** POST /api/events/:id/poster  { dataBase64 }   (Organiser who owns it, or Admin) */
+// POST /api/events/:id/poster  { dataBase64 }   (Organiser who owns it, or Admin)
 async function uploadPoster(req, res, next) {
   try {
     const eventId = req.params.id;
@@ -129,7 +127,7 @@ async function uploadPoster(req, res, next) {
   }
 }
 
-/** GET /api/events/:id/poster   (public; gives a link that expires) */
+// GET /api/events/:id/poster   (public; gives a link that expires)
 async function posterLink(req, res, next) {
   try {
     if (!ID.test(req.params.id)) return fail(res, 400, 'VALIDATION_ERROR', 'Invalid event id.');
